@@ -55,19 +55,38 @@ python hand_control.py
 
 ---
 
-## 5. Phím tắt trên cửa sổ Webcam
+## 5. Khóa người chơi và chế độ Comfort
+
+Mặc định hệ thống vẫn dùng **Two-Hand Wheel**. Sau khi người chơi đặt hai tay vào vùng lái, bấm `C` để hiệu chuẩn. Từ lần đó, bộ lọc không gian sẽ chỉ nhận cặp tay có tâm và khoảng cách gần vùng đã hiệu chuẩn; tay người khác đi vào xa vùng này sẽ bị bỏ qua.
+
+Nhấn `M` trên cửa sổ webcam để bật **Comfort One-Hand**. Ở chế độ này:
+
+- Một tay điều khiển trái/phải bằng vị trí ngang của lòng bàn tay.
+- Xe tự động giữ ga khi tay vẫn được nhận diện.
+- Hai tay vẫn có thể dùng để phanh, Drift, Nitro và item theo các cử chỉ cũ.
+- Sau khi đổi mode, bấm `C` để hiệu chuẩn lại vị trí tay.
+
+Nếu muốn trở về vô-lăng hai tay, nhấn `M` lần nữa rồi bấm `C`.
+
+Lưu ý: Player Lock hiện là khóa theo vùng và chuyển động trong khung hình, không phải nhận diện danh tính bằng khuôn mặt. Module hiện tại chỉ chạy Hand Landmarker, chưa quét Face/Body.
+
+## 6. Phím tắt trên cửa sổ Webcam
 - **[C]**: Bắt đầu hiệu chuẩn góc trung hòa (người chơi giữ yên 2 tay ở tư thế thoải mái nhất trong 1-2 giây).
 - **[R]**: Đặt lại hiệu chuẩn về góc 0 độ mặc định.
 - **[I]**: Đảo chiều đánh lái (Invert Steering) nếu cần.
+- **[M]**: Bật/tắt Comfort One-Hand.
 - **[Q]** hoặc **[ESC]**: Đóng chương trình.
 
 ---
 
-## 6. Xử lý sự cố thường gặp (Troubleshooting)
+## 7. Xử lý sự cố thường gặp (Troubleshooting)
 1. **Camera không hiển thị / Báo lỗi không mở được camera:**
    - Đảm bảo không có ứng dụng nào khác (Zoom, Teams, Camera app) đang chiếm quyền sử dụng webcam.
    - Thử đổi chỉ số camera trong `hand_control.py` từ `cv2.VideoCapture(0)` thành `cv2.VideoCapture(1)`.
 2. **Unity không nhận tín hiệu điều khiển:**
-   - Đảm bảo cửa sổ Python đang chạy và hiển thị trạng thái `TRACKING: 2 TAY (OK)`.
+   - Đảm bảo cửa sổ Python đang chạy và hiển thị `TRACKING: 2 TAY (OK)` hoặc `TRACKING: COMFORT 1/2 TAY (OK)`.
    - Kiểm tra firewall/antivirus không chặn cổng UDP nội bộ `5052`.
    - Trong Unity, đảm bảo chế độ điều khiển đã được chuyển sang **Hand Control** (hoặc nhấn phím `F2` trong khi chơi để chuyển đổi).
+3. **Sau khi bật Player Lock không nhận tay:**
+   - Đưa tay vào giữa khung hình, giữ yên rồi bấm `C`.
+   - Nếu đổi giữa Two-Hand và Comfort, bấm `C` lại để tạo vùng khóa mới.

@@ -9,6 +9,10 @@ public class Shield : MonoBehaviour
     [SerializeField] float _DisplacementMagnitude;
     [SerializeField] float _LerpSpeed;
     [SerializeField] float _DisolveSpeed;
+    [Tooltip("Ngưỡng _Disolve khi vòm hiển thị đầy đủ theo BubbleShield_Mat. Shader này dùng ngưỡng thấp hơn để hiện nhiều bề mặt hơn.")]
+    [SerializeField, Range(0f, 1f)] float _VisibleDisolveValue = 0.433f;
+    [Tooltip("Ngưỡng _Disolve khi vòm bị ẩn hoàn toàn.")]
+    [SerializeField, Range(0f, 1f)] float _HiddenDisolveValue = 1f;
     [Tooltip("Chỉ bật cho SampleScene của asset. PoseKart điều khiển Shield qua API runtime.")]
     [SerializeField] bool _enableDemoInput;
     bool _shieldOn;
@@ -69,30 +73,49 @@ public class Shield : MonoBehaviour
     /// </summary>
     public void SetShieldVisible(bool visible, bool animate)
     {
+        SetShieldVisible(visible, animate, 1f / Mathf.Max(0.01f, _DisolveSpeed));
+    }
+
+    /// <summary>
+    /// PoseKart entry point: use the same shader dissolve as the sample scene,
+    /// but let the vehicle visual controller synchronize its duration with the
+    /// shield activation/retraction animation.
+    /// </summary>
+    public void SetShieldVisible(bool visible, bool animate, float duration)
+    {
         EnsureRenderer();
         if (_renderer == null)
         {
             return;
         }
 
+        bool wasShieldOn = _shieldOn;
         _shieldOn = visible;
         if (_disolveCoroutine != null)
         {
             StopCoroutine(_disolveCoroutine);
         }
 
-        float target = visible ? 1f : 0f;
-        if (!animate || !_renderer.material.HasProperty("_Disolve"))
+        // BubbleShieldShader uses _Disolve as a clipping edge: a higher value
+        // hides more of the sphere. The authored BubbleShield_Mat value
+        // (0.433) is the full readable dome; 1 is the hidden state.
+        float target = visible
+            ? Mathf.Clamp01(_VisibleDisolveValue)
+            : Mathf.Clamp01(_HiddenDisolveValue);
+        if (!animate || !HasDissolveProperty())
         {
-            if (_renderer.material.HasProperty("_Disolve"))
-            {
-                _renderer.material.SetFloat("_Disolve", target);
-            }
+            SetDissolveValue(target);
             _disolveCoroutine = null;
             return;
         }
 
-        _disolveCoroutine = StartCoroutine(Coroutine_DisolveShield(target));
+        // Start activation at the hidden threshold, then lower the clipping
+        // edge so the dome reveals progressively from the bottom upward.
+        float start = visible && !wasShieldOn
+            ? Mathf.Clamp01(_HiddenDisolveValue)
+            : GetDissolveValue();
+        SetDissolveValue(start);
+        _disolveCoroutine = StartCoroutine(Coroutine_DisolveShield(start, target, duration));
     }
 
     public bool IsShieldVisible => _shieldOn;
@@ -103,6 +126,36 @@ public class Shield : MonoBehaviour
         {
             _renderer = GetComponent<Renderer>();
         }
+    }
+
+    private bool HasDissolveProperty()
+    {
+        return _renderer != null && _renderer.material != null &&
+            (_renderer.material.HasProperty("_Disolve") ||
+             _renderer.material.HasProperty("_Dissolve"));
+    }
+
+    private float GetDissolveValue()
+    {
+        if (_renderer == null || _renderer.material == null)
+            return 0f;
+
+        if (_renderer.material.HasProperty("_Disolve"))
+            return _renderer.material.GetFloat("_Disolve");
+        if (_renderer.material.HasProperty("_Dissolve"))
+            return _renderer.material.GetFloat("_Dissolve");
+        return 0f;
+    }
+
+    private void SetDissolveValue(float value)
+    {
+        if (_renderer == null || _renderer.material == null)
+            return;
+
+        if (_renderer.material.HasProperty("_Disolve"))
+            _renderer.material.SetFloat("_Disolve", value);
+        if (_renderer.material.HasProperty("_Dissolve"))
+            _renderer.material.SetFloat("_Dissolve", value);
     }
 
     IEnumerator Coroutine_HitDisplacement()
@@ -122,21 +175,22 @@ public class Shield : MonoBehaviour
         }
     }
 
-    IEnumerator Coroutine_DisolveShield(float target)
+    IEnumerator Coroutine_DisolveShield(float start, float target, float duration)
     {
         EnsureRenderer();
-        if (_renderer == null || !_renderer.material.HasProperty("_Disolve"))
+        if (_renderer == null || !HasDissolveProperty())
         {
             yield break;
         }
 
-        float start = _renderer.material.GetFloat("_Disolve");
         float lerp = 0;
         while (lerp < 1)
         {
-            _renderer.material.SetFloat("_Disolve", Mathf.Lerp(start,target,lerp));
-            lerp += Time.deltaTime * _DisolveSpeed;
+            SetDissolveValue(Mathf.Lerp(start, target, lerp));
+            lerp += Time.deltaTime / Mathf.Max(0.01f, duration);
             yield return null;
         }
+
+        SetDissolveValue(target);
     }
 }

@@ -1,5 +1,6 @@
 {
-  "dependencies": {
+    "dependencies": {
+    "com.ptc.vuforia.engine": "file:com.ptc.vuforia.engine-11.4.4.tgz",
     "com.coplaydev.unity-mcp": "file:com.coplaydev.unity-mcp",
     "com.unity.2d.sprite": "1.0.0",
     "com.unity.ai.inference": "2.4.0",
@@ -19,6 +20,7 @@
     "com.unity.services.multiplayer": "2.4.1",
     "com.unity.test-framework": "1.6.0",
     "com.unity.timeline": "1.8.12",
+    "com.unity.toonshader": "0.16.1-preview",
     "com.unity.ugui": "2.0.0",
     "com.unity.visualscripting": "1.9.12",
     "com.unity.modules.accessibility": "1.0.0",

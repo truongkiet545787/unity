@@ -1,21 +1,26 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class CharacterController : MonoBehaviour
 {
-    [SerializeField] Shield _Shield;
-    [SerializeField] Animator _Anim;
+    [SerializeField] private Shield _Shield;
+    [SerializeField] private Animator _Anim;
+
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.R))
+        Keyboard keyboard = Keyboard.current;
+
+        if (keyboard != null && keyboard.rKey.wasPressedThisFrame)
         {
-            _Anim.SetTrigger("Cast");
+            if (_Anim != null)
+                _Anim.SetTrigger("Cast");
         }
     }
 
+    // Gọi bằng Animation Event tại thời điểm nhân vật bung khiên.
     private void AnimationCallback_CastSpell()
     {
-        _Shield.OpenCloseShield();
+        if (_Shield != null)
+            _Shield.OpenCloseShield();
     }
 }

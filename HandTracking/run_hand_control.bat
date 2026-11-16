@@ -33,7 +33,7 @@ echo   - Nhan [Q] hoac [ESC] de Thoat
 echo ===================================================================
 echo.
 
-python hand_control.py
+python hand_control.py %*
 
 if %errorlevel% neq 0 (
     echo.

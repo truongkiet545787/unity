@@ -7,6 +7,7 @@ class HandPoseState:
     FIST = "FIST"
     GRIP = "GRIP"
     V_SIGN = "V_SIGN"
+    PINCH = "PINCH"
 
 class GestureDetector:
     def __init__(self, calibration_manager):
@@ -46,6 +47,12 @@ class GestureDetector:
         """
         wrist = landmarks[0]
 
+        # Pinch is checked alongside the generic finger count. Requiring at
+        # least one supporting finger to be extended prevents a closed fist
+        # from being misread as a nitro pinch.
+        palm_scale = max(0.04, self._distance(wrist, landmarks[9]))
+        pinch_candidate = self._distance(landmarks[4], landmarks[8]) <= palm_scale * 0.55
+
         # Kiểm tra 4 ngón: Trỏ (8), Giữa (12), Áp út (16), Út (20)
         finger_tips = [8, 12, 16, 20]
         finger_pips = [6, 10, 14, 18]
@@ -76,6 +83,9 @@ class GestureDetector:
             elif dist_tip_wrist < dist_pip_wrist * 1.02 or dist_tip_mcp < 0.06:
                 curled_count += 1
 
+        if pinch_candidate and extended_count >= 1:
+            return HandPoseState.PINCH
+
         # Kiểm tra cử chỉ chữ V (V-Sign / Peace Sign):
         # Ngón trỏ (index 0 trong list) và Giữa (index 1) duỗi thẳng
         # Ngón áp út (index 2) và Út (index 3) gập lại
@@ -94,7 +104,7 @@ class GestureDetector:
         else:
             return HandPoseState.GRIP
 
-    def process(self, hands_landmarks, current_steering):
+    def process(self, hands_landmarks, current_steering, comfort_mode=False):
         """
         Nhận diện cử chỉ kết hợp hai bàn tay theo thứ tự ưu tiên nghiêm ngặt:
         1. PHANH (Brake): CẢ HAI TAY XÒE MỞ -> Ưu tiên cao nhất.
@@ -112,6 +122,46 @@ class GestureDetector:
         drift = False
 
         if len(hands_landmarks) < 2:
+            if comfort_mode and len(hands_landmarks) == 1:
+                shape = self.analyze_hand_shape(
+                    hands_landmarks[0],
+                    (hands_landmarks[0][0].x, hands_landmarks[0][0].y)
+                )
+
+                # One-hand actions are intentionally explicit and momentary:
+                # open palm keeps steering, fist brakes, V-sign drifts, and a
+                # pinch triggers one nitro press after the hold threshold.
+                if shape == HandPoseState.FIST:
+                    self.is_braking = True
+                    self.is_drifting = False
+                    self.current_gesture_name = "PHANH (NẮM TAY)"
+                    return 0.0, 1.0, self.nitro_press_id, self.item_press_id, False
+
+                self.is_braking = False
+                if shape == HandPoseState.V_SIGN:
+                    self.is_drifting = True
+                    self.current_gesture_name = "DRIFT (CHỮ V)"
+                    return throttle, 0.0, self.nitro_press_id, self.item_press_id, True
+
+                self.is_drifting = False
+                if shape == HandPoseState.PINCH:
+                    if self.nitro_gesture_start_time == 0.0:
+                        self.nitro_gesture_start_time = now
+                    hold_time = now - self.nitro_gesture_start_time
+                    if hold_time >= min_hold and self.nitro_armed and (now - self.last_nitro_trigger_time >= cooldown):
+                        self.nitro_press_id += 1
+                        self.nitro_armed = False
+                        self.last_nitro_trigger_time = now
+                        self.current_gesture_name = f"NITRO (PINCH - #{self.nitro_press_id})"
+                    elif not self.nitro_armed:
+                        self.current_gesture_name = f"GIỮ PINCH (ĐÃ KÍCH HOẠT #{self.nitro_press_id})"
+                    else:
+                        self.current_gesture_name = "CHUẨN BỊ NITRO (PINCH)"
+                else:
+                    self.nitro_armed = True
+                    self.nitro_gesture_start_time = 0.0
+                    self.current_gesture_name = "LÁI 1 TAY (COMFORT)"
+                return throttle, 0.0, self.nitro_press_id, self.item_press_id, False
             self.current_gesture_name = "MẤT DẤU TAY (TRACKING LOST)"
             return 0.0, 0.0, self.nitro_press_id, self.item_press_id, False
 

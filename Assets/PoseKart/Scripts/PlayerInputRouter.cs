@@ -33,11 +33,19 @@ namespace PoseKart.Input
 
         private void Start()
         {
+            if (PoseKartHandInputSwitcher.GlobalMode == PoseKartInputMode.HandControl)
+                return;
+
             SwitchToKeyboard();
         }
 
         private void Update()
         {
+            // The hand/phone switcher owns the provider while Hand Control is selected.
+            // This prevents keyboard/gamepad activity from replacing the hybrid provider.
+            if (PoseKartHandInputSwitcher.GlobalMode == PoseKartInputMode.HandControl)
+                return;
+
             if (!autoSwitch || carController == null) return;
 
             if (WasGamepadUsed())

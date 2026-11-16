@@ -1,52 +1,87 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class CameraController : MonoBehaviour
 {
+    [SerializeField] private float _RotationSpeed = 100f;
+    [SerializeField] private float _MoveSpeed = 10f;
+    [SerializeField] private float _ScrollSpeed = 10f;
 
-    [SerializeField] float _RotationSpeed;
-    [SerializeField] float _MoveSpeed;
-    [SerializeField] float _ScrollSpeed;
-    Camera _cam;
-    // Start is called before the first frame update
-    void Start()
+    private Camera _cam;
+
+    private void Start()
     {
         _cam = Camera.main;
     }
 
-    // Update is called once per frame
-    void Update()
+    private void Update()
     {
-        if (Input.GetMouseButton(1))
+        Keyboard keyboard = Keyboard.current;
+        Mouse mouse = Mouse.current;
+
+        if (mouse != null && mouse.rightButton.isPressed)
         {
-            float rotateX = Input.GetAxis("Mouse X");
-            float rotateY = Input.GetAxis("Mouse Y");
-            transform.Rotate(new Vector3(0, rotateX, -rotateY) *Time.deltaTime* _RotationSpeed);
-            transform.rotation = Quaternion.Euler(0, transform.rotation.eulerAngles.y, transform.rotation.eulerAngles.z);
-        }
-        float translateForward = Input.GetAxis("Vertical");
-        float translateRight = Input.GetAxis("Horizontal");
-        float translateUp = 0;
-        if (Input.GetKey(KeyCode.Space))
-        {
-            translateUp = 1;
-        }
-        if (Input.GetKey(KeyCode.LeftShift))
-        {
-            translateUp = -1;
+            Vector2 mouseDelta = mouse.delta.ReadValue();
+
+            transform.Rotate(
+                new Vector3(0f, mouseDelta.x, -mouseDelta.y)
+                    * Time.deltaTime * _RotationSpeed);
+
+            transform.rotation = Quaternion.Euler(
+                0f,
+                transform.rotation.eulerAngles.y,
+                transform.rotation.eulerAngles.z);
         }
 
-        float scrollDelta = Input.mouseScrollDelta.y;
-        Vector2 camLocalPos = _cam.transform.localPosition;
-        camLocalPos.x = Mathf.Clamp(camLocalPos.x + scrollDelta * _ScrollSpeed, 0, 100);
-        _cam.transform.localPosition = camLocalPos;
+        float translateForward = 0f;
+        float translateRight = 0f;
+        float translateUp = 0f;
 
-        Vector3 forward = Vector3.ProjectOnPlane(_cam.transform.forward, Vector2.up).normalized;
-        Vector3 right = Quaternion.Euler(0, 90, 0) * forward;
+        if (keyboard != null)
+        {
+            if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)
+                translateForward += 1f;
+            if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed)
+                translateForward -= 1f;
 
+            if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed)
+                translateRight += 1f;
+            if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed)
+                translateRight -= 1f;
 
-        Vector3 translation = (forward * translateForward + right * translateRight + Vector3.up * translateUp)*Time.deltaTime* _MoveSpeed;
-        transform.position+= translation;
+            if (keyboard.spaceKey.isPressed)
+                translateUp = 1f;
+            if (keyboard.leftShiftKey.isPressed)
+                translateUp = -1f;
+        }
+
+        if (_cam == null)
+            _cam = Camera.main;
+
+        if (_cam != null)
+        {
+            float scrollDelta = mouse != null
+                ? mouse.scroll.ReadValue().y / 120f
+                : 0f;
+
+            Vector3 camLocalPos = _cam.transform.localPosition;
+            camLocalPos.x = Mathf.Clamp(
+                camLocalPos.x + scrollDelta * _ScrollSpeed, 0f, 100f);
+            _cam.transform.localPosition = camLocalPos;
+        }
+
+        Vector3 forward = _cam != null
+            ? Vector3.ProjectOnPlane(_cam.transform.forward, Vector3.up).normalized
+            : transform.forward;
+
+        Vector3 right = Quaternion.Euler(0f, 90f, 0f) * forward;
+
+        Vector3 translation =
+            (forward * translateForward
+            + right * translateRight
+            + Vector3.up * translateUp)
+            * Time.deltaTime * _MoveSpeed;
+
+        transform.position += translation;
     }
 }

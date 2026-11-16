@@ -2,6 +2,7 @@ import cv2
 import time
 import os
 import sys
+import argparse
 import numpy as np
 
 # Thêm thư mục hiện tại vào sys.path để import dễ dàng
@@ -107,7 +108,20 @@ class MediaPipeHandTracker:
 # ============================================================
 # CHƯƠNG TRÌNH CHÍNH (MAIN APPLICATION)
 # ============================================================
+def parse_arguments():
+    default_camera = int(os.environ.get("POSEKART_HAND_CAMERA_INDEX", "0"))
+    parser = argparse.ArgumentParser(description="PoseKart MediaPipe hand controller")
+    parser.add_argument(
+        "--camera-index",
+        type=int,
+        default=default_camera,
+        help="OpenCV camera index. Use a different physical camera when Vuforia owns the main webcam."
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_arguments()
     print("=" * 65)
     print("   POSEKART - DIEU KHIEN VO LANG AO VOI MEDIAPIPE HANDS")
     print("   Du an tot nghiep: He thong nhan dien cu chi ban tay cho Unity")
@@ -121,9 +135,9 @@ def main():
     tracker = MediaPipeHandTracker()
 
     # Mở Webcam
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture(args.camera_index)
     if not cap.isOpened():
-        print("[Webcam] Không thể mở webcam camera 0. Vui lòng kiểm tra kết nối camera.")
+        print(f"[Webcam] Không thể mở camera {args.camera_index}. Vui lòng kiểm tra kết nối camera.")
         return
 
     # Cấu hình độ phân giải camera mượt mà
@@ -131,11 +145,12 @@ def main():
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     cap.set(cv2.CAP_PROP_FPS, 30)
 
-    print("\n[San sang] Da mo webcam. Dang truyen tin hieu UDP toi 127.0.0.1:5052...")
+    print(f"\n[San sang] Da mo camera {args.camera_index}. Dang truyen tin hieu UDP toi 127.0.0.1:5052...")
     print("Phim tat:")
     print("  [C] : Bat dau hieu chuan vi tri trung hoa cua vo lang")
     print("  [R] : Dat lai hieu chuan ve mac dinh (0 do)")
     print("  [I] : Bat/Tat dao chieu danh lai (Invert Steering)")
+    print("  [M] : Bat/Tat Comfort One-Hand (bam C lai sau khi doi mode)")
     print("  [Q] hoac [ESC] : Thoat chuong trinh\n")
 
     fps_counter = 0
@@ -169,13 +184,22 @@ def main():
 
             # 3. Nhận diện các điểm mốc bàn tay
             hands_landmarks = tracker.detect(rgb_frame, current_timestamp_ms)
-            tracking_valid = len(hands_landmarks) >= 2
+            comfort_mode = bool(calib.data.get("comfort_mode", False))
 
             # 4. Tính toán góc quay vô lăng ảo
-            steer_val, wheel_angle = steering.update(hands_landmarks, w, h)
+            steer_val, wheel_angle = steering.update(hands_landmarks, w, h, comfort_mode=comfort_mode)
+            active_hands = steering.active_hands
+            # Keep sending the last stable steering value through a short
+            # MediaPipe dropout; the Unity receiver otherwise neutralizes it
+            # immediately when tracking=False arrives.
+            tracking_valid = steering.is_tracking_valid(comfort_mode)
 
             # 5. Nhận diện cử chỉ (Phanh, Drift Chữ V, Nitro, Dùng Vật Phẩm, Ga tự động)
-            throttle_val, brake_val, nitro_id, item_id, drift_val = gesture.process(hands_landmarks, steer_val)
+            throttle_val, brake_val, nitro_id, item_id, drift_val = gesture.process(
+                active_hands,
+                steer_val,
+                comfort_mode=comfort_mode
+            )
 
             # 6. Gửi gói tin UDP tới Unity
             udp.send(
@@ -194,7 +218,7 @@ def main():
             # 7. VẼ GIAO DIỆN TRỰC QUAN (OPENCV HUD & VISUALIZATION)
             # ---------------------------------------------------------
             # Vẽ các khớp nối bàn tay (Skeleton)
-            for lm in hands_landmarks:
+            for lm in active_hands:
                 pts = [(int(pt.x * w), int(pt.y * h)) for pt in lm]
                 for p in pts:
                     cv2.circle(frame, p, 3, (0, 255, 0), -1)
@@ -211,7 +235,7 @@ def main():
                     cv2.line(frame, pts[start_idx], pts[end_idx], (200, 255, 200), 1, cv2.LINE_AA)
 
             # Vẽ vô lăng ảo
-            steering.draw_visualization(frame)
+            steering.draw_visualization(frame, comfort_mode=comfort_mode)
 
             # Bảng trạng thái HUD phía trên (Header)
             overlay = frame.copy()
@@ -220,7 +244,10 @@ def main():
 
             # Trạng thái theo dõi
             track_color = (0, 255, 0) if tracking_valid else (0, 0, 255)
-            track_text = f"TRACKING: {'2 TAY (OK)' if tracking_valid else f'{len(hands_landmarks)} TAY (CHUA DU)'}"
+            if comfort_mode:
+                track_text = f"TRACKING: {'COMFORT 1/2 TAY (OK)' if tracking_valid else 'CHUA THAY TAY DA KHOA'}"
+            else:
+                track_text = f"TRACKING: {'2 TAY (OK)' if tracking_valid else f'{len(active_hands)} TAY (CHUA DU)'}"
             cv2.putText(frame, track_text, (15, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, track_color, 2)
             cv2.putText(frame, f"FPS: {current_fps:.1f}", (w - 110, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
 
@@ -239,7 +266,9 @@ def main():
 
             # Hiển thị số đếm sự kiện Nitro & Item & Drift
             drift_tag = " | DRIFT: DANG TRUOT BANH!" if drift_val else ""
-            cv2.putText(frame, f"Nitro ID: {nitro_id} | Item ID: {item_id}{drift_tag}", (15, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+            mode_text = "COMFORT 1 TAY" if comfort_mode else "TWO-HAND WHEEL"
+            cv2.putText(frame, f"Mode: {mode_text} | Nitro ID: {nitro_id} | Item ID: {item_id}{drift_tag}",
+                        (15, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
 
             # Bảng trạng thái hiệu chuẩn phía dưới (Footer)
             footer_overlay = frame.copy()
@@ -248,7 +277,8 @@ def main():
 
             calib_msg = calib.calibration_message
             invert_flag = " [DAO LAI: BAT]" if calib.data.get("invert_steering", False) else ""
-            cv2.putText(frame, f"{calib_msg}{invert_flag} | [C] Calib | [R] Reset | [I] Invert | [Q] Thoat",
+            comfort_hint = " | [M] Comfort" if not comfort_mode else " | [M] Two-hand"
+            cv2.putText(frame, f"{calib_msg}{invert_flag}{comfort_hint} | [C] Calib | [R] Reset | [I] Invert | [Q] Thoat",
                         (10, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
 
             # Hiển thị cửa sổ
@@ -260,14 +290,22 @@ def main():
                 print("[PoseKart] Da nhan lenh thoat tu nguoi dung.")
                 break
             elif key == ord('c') or key == ord('C'):
-                calib.start_calibration()
-                print("[Calibration] Bat dau hieu chuan goc trung hoa...")
+                calibration_mode = "comfort" if calib.data.get("comfort_mode", False) else "two_hand"
+                calib.start_calibration(calibration_mode)
+                if calibration_mode == "comfort":
+                    print("[Calibration] Bat dau hieu chuan vi tri tay Comfort...")
+                else:
+                    print("[Calibration] Bat dau hieu chuan goc trung hoa...")
             elif key == ord('r') or key == ord('R'):
                 calib.reset_to_defaults()
                 print("[Calibration] Da dat lai goc trung hoa ve 0 do.")
             elif key == ord('i') or key == ord('I'):
                 inv = calib.toggle_invert_steering()
                 print(f"[Steering] Dao chieu danh lai: {'BAT' if inv else 'TAT'}")
+            elif key == ord('m') or key == ord('M'):
+                comfort = calib.toggle_comfort_mode()
+                print(f"[Control] Comfort One-Hand: {'BAT' if comfort else 'TAT'}")
+                print("[Control] Hay bam [C] de calibrate lai vi tri tay sau khi doi mode.")
 
     except KeyboardInterrupt:
         print("\n[PoseKart] Ngat boi nguoi dung.")

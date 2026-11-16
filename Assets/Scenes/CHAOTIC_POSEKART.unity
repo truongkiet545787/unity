@@ -25930,7 +25930,7 @@ MonoBehaviour:
   perfectNitroDrain: 0.52
   perfectTimingStartSeconds: 0.2
   perfectTimingEndSeconds: 0.75
-  quickDoubleTapWindow: 0.45
+  quickDoubleTapWindow: 0.9
   shockwaveMinimumImpactSpeed: 3
   shockwaveHitCooldown: 0.4
   shockwavePush: 6
@@ -67691,7 +67691,7 @@ MonoBehaviour:
   perfectNitroDrain: 0.52
   perfectTimingStartSeconds: 0.2
   perfectTimingEndSeconds: 0.75
-  quickDoubleTapWindow: 0.45
+  quickDoubleTapWindow: 0.9
   shockwaveMinimumImpactSpeed: 3
   shockwaveHitCooldown: 0.4
   shockwavePush: 6
@@ -76183,7 +76183,7 @@ MonoBehaviour:
   perfectNitroDrain: 0.52
   perfectTimingStartSeconds: 0.2
   perfectTimingEndSeconds: 0.75
-  quickDoubleTapWindow: 0.45
+  quickDoubleTapWindow: 0.9
   shockwaveMinimumImpactSpeed: 3
   shockwaveHitCooldown: 0.4
   shockwavePush: 6
@@ -106905,7 +106905,7 @@ MonoBehaviour:
   perfectNitroDrain: 0.52
   perfectTimingStartSeconds: 0.2
   perfectTimingEndSeconds: 0.75
-  quickDoubleTapWindow: 0.45
+  quickDoubleTapWindow: 0.9
   shockwaveMinimumImpactSpeed: 3
   shockwaveHitCooldown: 0.4
   shockwavePush: 6
