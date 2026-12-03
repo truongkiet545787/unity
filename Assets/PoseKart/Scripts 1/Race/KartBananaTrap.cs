@@ -499,7 +499,8 @@ namespace PoseKart.Race
 
         private void SpawnBananaSkidmarks()
         {
-            if (Skidmarks.Instance == null) return;
+            PoseKart.Vehicle.Skidmarks skidmarks = PoseKart.Vehicle.Skidmarks.Instance;
+            if (skidmarks == null) return;
 
             int lastIdx = -1;
             for (int s = 0; s < 10; s++)
@@ -508,7 +509,7 @@ namespace PoseKart.Race
                 float r = 0.45f + s * 0.08f;
                 Vector3 skidPos = groundPoint + new Vector3(Mathf.Cos(angle) * r, 0f, Mathf.Sin(angle) * r);
                 Color32 skidColor = s % 2 == 0 ? new Color32(235, 195, 25, 220) : new Color32(25, 20, 15, 230);
-                lastIdx = Skidmarks.Instance.AddSkidMark(skidPos, groundNormal, skidColor, lastIdx, 0.45f);
+                lastIdx = skidmarks.AddSkidMark(skidPos, groundNormal, skidColor, lastIdx, 0.45f);
             }
         }
 

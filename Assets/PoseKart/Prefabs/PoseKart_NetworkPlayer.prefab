@@ -25122,6 +25122,7 @@ MonoBehaviour:
   targetBody: {fileID: 6865565733874094254}
   inputProviderSource: {fileID: 2489503725486730383}
   maxForwardSpeed: 36.11
+  handControlMaxSpeedMultiplier: 0.8
   boostLaneMaxSpeedKmh: 150
   itemBoostMaxSpeedKmh: 130
   singleNitroMaxSpeedKmh: 145
@@ -25141,6 +25142,10 @@ MonoBehaviour:
   steeringDegreesPerSecond: 125
   steeringAtMaxSpeedMultiplier: 0.62
   steeringResponse: 8
+  handSteeringRateMultiplier: 1.3
+  handSteeringAtMaxSpeedMultiplier: 0.78
+  handSteeringInputResponse: 20
+  handSteeringYawResponse: 14
   uphillAssist: 8
   minimumSteeringSpeed: 0.5
   cornerPenaltySteeringThreshold: 0.18
@@ -25786,10 +25791,10 @@ MonoBehaviour:
   leanSmoothSpeed: 10
   rocketStart: {fileID: 7533774091823734912}
   rocketStartRearWheelSpinSpeed: 1450
-  hopPunchHeight: 0.22
-  hopDuration: 0.28
-  hopVibrato: 5
-  hopElasticity: 0.8
+  hopPunchHeight: 0.07
+  hopDuration: 0.22
+  hopVibrato: 1
+  hopElasticity: 0.4
   modelReturnDuration: 0.45
   pinParticlesToWheels: 1
   wheelParticles: {fileID: 0}
@@ -26658,6 +26663,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PoseKart.Input.PoseKartHybridInputProvider
   handInputSource: {fileID: 0}
+  keyboardFallback: {fileID: 0}
   phoneSteering: {fileID: 0}
   carController: {fileID: 6853606042684256399}
   networkObject: {fileID: 2987991167692515863}
@@ -26668,6 +26674,7 @@ MonoBehaviour:
   localInputAuthority: 1
   sourcesConfigured: 0
   assignedToCar: 0
+  usingKeyboardFallback: 0
 --- !u!1 &3833289558088156123
 GameObject:
   m_ObjectHideFlags: 0
@@ -57067,7 +57074,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 1015506157446765367, guid: a304dd85d449de040bc1b859a6ca0bdc, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 2156379267449850153, guid: a304dd85d449de040bc1b859a6ca0bdc, type: 3}
       propertyPath: m_LocalPosition.x
@@ -57127,7 +57134,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6595021847868416392, guid: a304dd85d449de040bc1b859a6ca0bdc, type: 3}
       propertyPath: m_IsActive
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7036438668887963451, guid: a304dd85d449de040bc1b859a6ca0bdc, type: 3}
       propertyPath: m_Name
@@ -58099,7 +58106,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: 25fa2a38855fb8c4081b2052d9ff354c, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 978901947250364931, guid: 25fa2a38855fb8c4081b2052d9ff354c, type: 3}
       propertyPath: m_IsActive
@@ -58359,14 +58366,14 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 6585841763553436390, guid: 25fa2a38855fb8c4081b2052d9ff354c, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 2593158506096656750}
+      addedObject: {fileID: 6849344572767700888}
   m_SourcePrefab: {fileID: 100100000, guid: 25fa2a38855fb8c4081b2052d9ff354c, type: 3}
 --- !u!1 &1065429859903746002 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 6585841763553436390, guid: 25fa2a38855fb8c4081b2052d9ff354c, type: 3}
   m_PrefabInstance: {fileID: 6173510265680743732}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &2593158506096656750
+--- !u!114 &6849344572767700888
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -58375,10 +58382,11 @@ MonoBehaviour:
   m_GameObject: {fileID: 1065429859903746002}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 32351a4ea997a244ab387903fface935, type: 3}
+  m_Script: {fileID: 11500000, guid: 1220ff645c5d8de4b8ba249adb7eb01c, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::FastRotateY
-  rotateSpeed: 1600
+  m_EditorClassIdentifier: Assembly-CSharp::FastSpinner
+  spinSpeed: 2500
+  useWorldSpace: 0
 --- !u!4 &5919435930390604511 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 25fa2a38855fb8c4081b2052d9ff354c, type: 3}

@@ -2,14 +2,17 @@ using System;
 using System.Collections;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using UnityEngine;
 
 namespace PoseKart.Input
 {
     /// <summary>
-    /// Starts the external MediaPipe hand-tracking process when Play Mode
-    /// begins and stops only the process that this component started when the
-    /// scene exits. The process sends its input to UDP port 5052.
+    /// Starts the MediaPipe hand-tracking process when Play Mode / race begins
+    /// and stops only the process that this component started when exiting.
+    /// Runs hidden and streams preview frames to Unity UI over UDP by default.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-100)]
@@ -20,14 +23,23 @@ namespace PoseKart.Input
         [SerializeField] private bool stopProcessOnExit = true;
         [SerializeField, Min(0f)] private float startDelaySeconds = 1f;
 
-        [Header("Python")]
+        [Header("Embedded Preview & Window")]
+        [Tooltip("Hide the external Python console and OpenCV window completely.")]
+        [SerializeField] private bool hideExternalWindow = true;
+        [Tooltip("Stream a 320x240 JPEG preview into Unity UI over UDP.")]
+        [SerializeField] private bool streamPreviewToUnity = true;
+        [SerializeField] private int udpPort = 5052;
+        [SerializeField] private int previewPort = 5053;
+        [SerializeField] private int commandPort = 5054;
+
+        [Header("Python / Executable")]
         [Tooltip("Use 'python' when Python is available on PATH, or assign the full path to python.exe.")]
         [SerializeField] private string pythonExecutable = "python";
-        [Tooltip("Leave empty to use <project root>/HandTracking.")]
+        [Tooltip("Leave empty to auto-resolve StreamingAssets/HandTracking or <project root>/HandTracking.")]
         [SerializeField] private string handTrackingDirectory = "";
         [SerializeField] private string handTrackingScript = "hand_control.py";
-        [Tooltip("Vuforia normally owns camera 0. Use a second physical camera here, commonly index 1.")]
-        [SerializeField] private int cameraIndex = 1;
+        [SerializeField] private string packagedExecutableName = "hand_control.exe";
+        [SerializeField] private int cameraIndex = 0;
 
         [Header("Runtime Debug (Read Only)")]
         [SerializeField] private bool processRunning;
@@ -68,37 +80,49 @@ namespace PoseKart.Input
             processRunning = false;
             processId = -1;
 
-            string directory = ResolveDirectory();
-            resolvedScriptPath = Path.Combine(directory, handTrackingScript);
-
-            if (!Directory.Exists(directory))
+            if (!TryResolveLaunchTarget(out string workingDir, out string targetFile, out bool isExecutable))
             {
-                SetLaunchError($"HandTracking directory not found: {directory}");
+                SetLaunchError($"HandTracking executable/script not found in StreamingAssets or {ResolveDirectory()}.");
                 return;
             }
 
-            if (!File.Exists(resolvedScriptPath))
-            {
-                SetLaunchError($"Hand tracking script not found: {resolvedScriptPath}");
-                return;
-            }
+            resolvedScriptPath = targetFile;
 
             try
             {
+                StringBuilder argsBuilder = new StringBuilder();
+                if (!isExecutable)
+                {
+                    argsBuilder.Append(QuoteArgument(targetFile));
+                    argsBuilder.Append(' ');
+                }
+
+                argsBuilder.Append($"--camera-index {Mathf.Max(0, cameraIndex)} ");
+                argsBuilder.Append($"--udp-port {udpPort} --preview-port {previewPort} --command-port {commandPort}");
+
+                if (hideExternalWindow)
+                    argsBuilder.Append(" --no-window");
+                if (streamPreviewToUnity)
+                    argsBuilder.Append(" --stream-preview");
+
+                string executable = isExecutable
+                    ? targetFile
+                    : (string.IsNullOrWhiteSpace(pythonExecutable) ? "python" : pythonExecutable);
+
                 ProcessStartInfo startInfo = new ProcessStartInfo
                 {
-                    FileName = string.IsNullOrWhiteSpace(pythonExecutable) ? "python" : pythonExecutable,
-                    Arguments = $"{QuoteArgument(resolvedScriptPath)} --camera-index {Mathf.Max(0, cameraIndex)}",
-                    WorkingDirectory = directory,
+                    FileName = executable,
+                    Arguments = argsBuilder.ToString(),
+                    WorkingDirectory = workingDir,
                     UseShellExecute = false,
-                    CreateNoWindow = false,
-                    WindowStyle = ProcessWindowStyle.Normal
+                    CreateNoWindow = hideExternalWindow,
+                    WindowStyle = hideExternalWindow ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal
                 };
 
                 handTrackingProcess = Process.Start(startInfo);
                 if (handTrackingProcess == null)
                 {
-                    SetLaunchError("Python process could not be started.");
+                    SetLaunchError("Hand tracking process could not be started.");
                     return;
                 }
 
@@ -106,17 +130,23 @@ namespace PoseKart.Input
                 processRunning = true;
                 UnityEngine.Debug.Log(
                     $"[PoseKartHandTrackingProcessLauncher] Started hand tracking PID {processId} " +
-                    $"with camera index {Mathf.Max(0, cameraIndex)}.",
+                    $"(hidden={hideExternalWindow}, preview={streamPreviewToUnity}, camera={Mathf.Max(0, cameraIndex)}).",
                     this);
             }
             catch (Exception exception)
             {
-                SetLaunchError($"Could not start Python: {exception.Message}");
+                SetLaunchError($"Could not start hand tracking: {exception.Message}");
             }
         }
 
         public void StopProcess()
         {
+            if (launchCoroutine != null)
+            {
+                StopCoroutine(launchCoroutine);
+                launchCoroutine = null;
+            }
+
             if (isStopping)
                 return;
 
@@ -133,8 +163,12 @@ namespace PoseKart.Input
             {
                 if (!handTrackingProcess.HasExited)
                 {
-                    handTrackingProcess.Kill();
-                    handTrackingProcess.WaitForExit(1000);
+                    TrySendGracefulQuit();
+                    if (!handTrackingProcess.WaitForExit(350))
+                    {
+                        handTrackingProcess.Kill();
+                        handTrackingProcess.WaitForExit(1000);
+                    }
                 }
             }
             catch (Exception exception)
@@ -149,6 +183,22 @@ namespace PoseKart.Input
                 handTrackingProcess = null;
                 processId = -1;
                 isStopping = false;
+            }
+        }
+
+        private void TrySendGracefulQuit()
+        {
+            try
+            {
+                using (UdpClient client = new UdpClient())
+                {
+                    byte[] payload = Encoding.UTF8.GetBytes("QUIT");
+                    client.Send(payload, payload.Length, new IPEndPoint(IPAddress.Loopback, commandPort));
+                }
+            }
+            catch
+            {
+                // Fallback to Kill() if UDP quit fails.
             }
         }
 
@@ -174,6 +224,102 @@ namespace PoseKart.Input
         {
             if (stopProcessOnExit)
                 StopProcess();
+        }
+
+        private bool TryResolveLaunchTarget(out string workingDir, out string targetFile, out bool isExecutable)
+        {
+            string exeName = string.IsNullOrWhiteSpace(packagedExecutableName) ? "hand_control.exe" : packagedExecutableName;
+            string scriptName = string.IsNullOrWhiteSpace(handTrackingScript) ? "hand_control.py" : handTrackingScript;
+
+            if (!string.IsNullOrWhiteSpace(handTrackingDirectory))
+            {
+                string explicitDir = Path.GetFullPath(handTrackingDirectory);
+                if (TryFindInDirectory(explicitDir, exeName, scriptName, out workingDir, out targetFile, out isExecutable))
+                    return true;
+            }
+
+            string streamingDir = Path.Combine(Application.streamingAssetsPath, "HandTracking");
+            string rootDir = ResolveDirectory();
+
+            // 1. Always prefer packaged standalone .exe in StreamingAssets if present.
+            if (TryFindExecutableInDirectory(streamingDir, exeName, out workingDir, out targetFile))
+            {
+                isExecutable = true;
+                return true;
+            }
+
+            // 2. In the Unity Editor, prefer <project root>/HandTracking so script edits take effect directly.
+            if (Application.isEditor &&
+                TryFindInDirectory(rootDir, exeName, scriptName, out workingDir, out targetFile, out isExecutable))
+            {
+                return true;
+            }
+
+            // 3. In standalone builds (or fallback), use StreamingAssets/HandTracking/hand_control.py.
+            if (TryFindInDirectory(streamingDir, exeName, scriptName, out workingDir, out targetFile, out isExecutable))
+                return true;
+
+            if (TryFindInDirectory(rootDir, exeName, scriptName, out workingDir, out targetFile, out isExecutable))
+                return true;
+
+            workingDir = rootDir;
+            targetFile = Path.Combine(rootDir, scriptName);
+            isExecutable = false;
+            return false;
+        }
+
+        private static bool TryFindExecutableInDirectory(
+            string directory,
+            string exeName,
+            out string workingDir,
+            out string targetFile)
+        {
+            workingDir = directory;
+            targetFile = string.Empty;
+
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+                return false;
+
+            string exePath = Path.Combine(directory, exeName);
+            if (!File.Exists(exePath))
+                return false;
+
+            targetFile = exePath;
+            return true;
+        }
+
+        private static bool TryFindInDirectory(
+            string directory,
+            string exeName,
+            string scriptName,
+            out string workingDir,
+            out string targetFile,
+            out bool isExecutable)
+        {
+            workingDir = directory;
+            targetFile = string.Empty;
+            isExecutable = false;
+
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+                return false;
+
+            string exePath = Path.Combine(directory, exeName);
+            if (File.Exists(exePath))
+            {
+                targetFile = exePath;
+                isExecutable = true;
+                return true;
+            }
+
+            string scriptPath = Path.Combine(directory, scriptName);
+            if (File.Exists(scriptPath))
+            {
+                targetFile = scriptPath;
+                isExecutable = false;
+                return true;
+            }
+
+            return false;
         }
 
         private string ResolveDirectory()

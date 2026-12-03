@@ -128,22 +128,14 @@ class GestureDetector:
                     (hands_landmarks[0][0].x, hands_landmarks[0][0].y)
                 )
 
-                # One-hand actions are intentionally explicit and momentary:
-                # open palm keeps steering, fist brakes, V-sign drifts, and a
-                # pinch triggers one nitro press after the hold threshold.
+                # One-hand actions: fist brakes, pinch triggers Nitro.
+                self.is_drifting = False
                 if shape == HandPoseState.FIST:
                     self.is_braking = True
-                    self.is_drifting = False
                     self.current_gesture_name = "PHANH (NẮM TAY)"
                     return 0.0, 1.0, self.nitro_press_id, self.item_press_id, False
 
                 self.is_braking = False
-                if shape == HandPoseState.V_SIGN:
-                    self.is_drifting = True
-                    self.current_gesture_name = "DRIFT (CHỮ V)"
-                    return throttle, 0.0, self.nitro_press_id, self.item_press_id, True
-
-                self.is_drifting = False
                 if shape == HandPoseState.PINCH:
                     if self.nitro_gesture_start_time == 0.0:
                         self.nitro_gesture_start_time = now
@@ -189,15 +181,8 @@ class GestureDetector:
 
         self.is_braking = False
 
-        # -------------------------------------------------------------
-        # QUY TẮC ƯU TIÊN 2: DRIFT (CỬ CHỈ CHỮ V Ở TAY TRÁI HOẶC TAY PHẢI)
-        # -------------------------------------------------------------
-        if left_shape == HandPoseState.V_SIGN or right_shape == HandPoseState.V_SIGN:
-            drift = True
-            self.is_drifting = True
-            self.current_gesture_name = "DRIFT! (CHỮ V - 2 NGÓN TAY)"
-        else:
-            self.is_drifting = False
+        # Drift gesture is removed from Hand Tracking; CarController handles auto_drift.
+        self.is_drifting = False
 
         # -------------------------------------------------------------
         # QUY TẮC ƯU TIÊN 3: SỬ DỤNG VẬT PHẨM (TAY PHẢI NẮM ĐẤM)

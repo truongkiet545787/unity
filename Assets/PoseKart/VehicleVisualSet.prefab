@@ -15,7 +15,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1090337047603939001
 Transform:
   m_ObjectHideFlags: 0
@@ -49,7 +49,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &2929781428617063454
 Transform:
   m_ObjectHideFlags: 0
@@ -183,7 +183,7 @@ Transform:
   m_GameObject: {fileID: 1285847425226789256}
   serializedVersion: 2
   m_LocalRotation: {x: -0.7071068, y: 0, z: -0, w: 0.7071068}
-  m_LocalPosition: {x: -0, y: 0.09400194, z: -0.3059566}
+  m_LocalPosition: {x: -0, y: -0.26, z: -0.31}
   m_LocalScale: {x: 3.1881428, y: 3.1881428, z: 3.1881425}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -973,6 +973,111 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f17f3ac8f3d362c4295df1bf6308570d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PoseKart.UI.PoseKartVehiclePaint
+  colors:
+  - displayName: Racing Red
+    color: {r: 0.9, g: 0.03, b: 0.02, a: 1}
+    modelMaterials:
+    - modelName: Rally
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Sport
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Buggy
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    material: {fileID: 0}
+  - displayName: Jet Black
+    color: {r: 0.01, g: 0.01, b: 0.015, a: 1}
+    modelMaterials:
+    - modelName: Rally
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Sport
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Buggy
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    material: {fileID: 0}
+  - displayName: Pearl White
+    color: {r: 0.95, g: 0.95, b: 1, a: 1}
+    modelMaterials:
+    - modelName: Rally
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Sport
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Buggy
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    material: {fileID: 0}
+  - displayName: Electric Blue
+    color: {r: 0.02, g: 0.35, b: 1, a: 1}
+    modelMaterials:
+    - modelName: Rally
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Sport
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Buggy
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    material: {fileID: 0}
+  - displayName: Neon Green
+    color: {r: 0.1, g: 1, b: 0.15, a: 1}
+    modelMaterials:
+    - modelName: Rally
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Sport
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Buggy
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    material: {fileID: 0}
+  - displayName: Solar Yellow
+    color: {r: 1, g: 0.75, b: 0.02, a: 1}
+    modelMaterials:
+    - modelName: Rally
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Sport
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Buggy
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    material: {fileID: 0}
+  - displayName: Royal Purple
+    color: {r: 0.35, g: 0.05, b: 0.65, a: 1}
+    modelMaterials:
+    - modelName: Rally
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Sport
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Buggy
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    material: {fileID: 0}
+  - displayName: Sunset Orange
+    color: {r: 1, g: 0.28, b: 0.03, a: 1}
+    modelMaterials:
+    - modelName: Rally
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Sport
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    - modelName: Buggy
+      bodyMaterial: {fileID: 0}
+      wheelMaterial: {fileID: 0}
+    material: {fileID: 0}
   vehicleModels:
   - {fileID: 0}
   - {fileID: 0}
@@ -1488,7 +1593,7 @@ Transform:
   m_GameObject: {fileID: 5880228278945295837}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -0, y: 0, z: -0.41393813}
+  m_LocalPosition: {x: -0, y: 0, z: -0.378}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

@@ -46,10 +46,10 @@ namespace PoseKart.Vehicle
         [SerializeField, Min(0.05f)] private float wheelRadius = 0.38f;
         [SerializeField, Range(0f, 25f)] private float normalSteerLeanAngle = 7f;
         [SerializeField, Range(0f, 25f)] private float normalSteerYawAngle = 5f;
-        [SerializeField, Range(0f, 35f)] private float driftYawAngle = 18f;
+        [SerializeField, Range(0f, 35f)] private float driftYawAngle = 22f;
         [SerializeField, Range(0f, 25f)] private float driftLeanAngle = 10f;
         [SerializeField, Range(0f, 20f)] private float counterSteerYawAngle = 8f;
-        [SerializeField, Min(0.1f)] private float leanSmoothSpeed = 10f;
+        [SerializeField, Min(0.1f)] private float leanSmoothSpeed = 7f;
         [Header("Rocket Start Wheel Spin")]
         [SerializeField] private PoseKart.Race.PoseKartRocketStart rocketStart;
         [Tooltip("Visual-only rear wheel spin while the racer is holding acceleration for Rocket Start.")]
@@ -57,10 +57,10 @@ namespace PoseKart.Vehicle
 
         [Header("DOTween Hop & Juice")]
         [Tooltip("Vertical hop height when initiating a drift.")]
-        [SerializeField, Min(0f)] private float hopPunchHeight = 0.22f;
-        [SerializeField, Min(0.05f)] private float hopDuration = 0.28f;
-        [SerializeField, Range(1, 10)] private int hopVibrato = 5;
-        [SerializeField, Range(0f, 1f)] private float hopElasticity = 0.8f;
+        [SerializeField, Min(0f)] private float hopPunchHeight = 0.07f;
+        [SerializeField, Min(0.05f)] private float hopDuration = 0.22f;
+        [SerializeField, Range(1, 10)] private int hopVibrato = 1;
+        [SerializeField, Range(0f, 1f)] private float hopElasticity = 0.4f;
         [SerializeField, Min(0.1f)] private float modelReturnDuration = 0.45f;
 
         [Header("3-Tier Drift Turbo Particles")]
@@ -78,9 +78,9 @@ namespace PoseKart.Vehicle
             new Color(1.0f, 0.65f, 0.12f, 1f), // Tier 2: Blaze Orange / Gold
             new Color(0.88f, 0.22f, 1.0f, 1f)  // Tier 3: Neon Purple / Ultra
         };
-        [SerializeField, Min(1f)] private float tier1Threshold = 15f;
-        [SerializeField, Min(5f)] private float tier2Threshold = 45f;
-        [SerializeField, Min(10f)] private float tier3Threshold = 85f;
+        [SerializeField, Min(1f)] private float tier1Threshold = 28f;
+        [SerializeField, Min(5f)] private float tier2Threshold = 60f;
+        [SerializeField, Min(10f)] private float tier3Threshold = 105f;
         [SerializeField, Min(1f)] private float driftChargeRate = 40f;
 
         [Header("Exhaust Flame Boost (Tube001 / Tube002)")]
@@ -470,7 +470,9 @@ namespace PoseKart.Vehicle
 
         private void StartDriftHop(float steerInput)
         {
-            driftDirection = steerInput >= 0f ? 1 : -1;
+            driftDirection = (car != null && car.LockedDriftDirection != 0)
+                ? car.LockedDriftDirection
+                : (steerInput >= 0f ? 1 : -1);
             driftPower = 0f;
             currentDriftTier = 0;
             tier1Reached = false;
@@ -639,13 +641,6 @@ namespace PoseKart.Vehicle
                     float nitroAmount = car.MaxNitroChargeAmount * (nitroRewardFractionPerTier * currentDriftTier);
                     car.AddNitro(nitroAmount);
                 }
-
-                // 5. DOTween Soft Model Return
-                if (kartModel != null)
-                {
-                    kartModel.DOComplete();
-                    kartModel.DOLocalRotate(baseModelRotation.eulerAngles, modelReturnDuration).SetEase(Ease.OutBack);
-                }
             }
 
             // Reset particles and state
@@ -787,9 +782,11 @@ namespace PoseKart.Vehicle
             }
             else
             {
-                // Drift stance: kart body angles into the drift with counter-steering responsiveness
-                float driftRoll = -turnDirection * driftLeanAngle;
-                float driftYaw = (driftDirection * driftYawAngle) + (steerInput * counterSteerYawAngle);
+                // Drift stance: smoothly blend body slip/lean with physics driftBlend
+                float blend = car != null ? Mathf.Clamp01(car.DriftBlend) : 1f;
+                float dir = (car != null && car.LockedDriftDirection != 0) ? car.LockedDriftDirection : driftDirection;
+                float driftRoll = -dir * driftLeanAngle * blend;
+                float driftYaw = ((dir * driftYawAngle) + (steerInput * counterSteerYawAngle)) * blend;
                 targetRotation = baseModelRotation * Quaternion.Euler(0f, driftYaw, driftRoll);
             }
 
