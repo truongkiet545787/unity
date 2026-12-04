@@ -150,12 +150,23 @@ namespace PoseKart.Vehicle
         [Header("auto_drift")]
         [Tooltip("Tự động kích hoạt Drift ở khúc cua khi xe chạy quá nhanh và bẻ lái sâu không xoay kịp.")]
         [SerializeField] private bool auto_drift = true;
-        [SerializeField, Min(10f)] private float autoDriftTriggerSpeedKmh = 56f;
-        [SerializeField, Min(5f)] private float autoDriftMaintainSpeedKmh = 40f;
-        [SerializeField, Range(0.4f, 0.95f)] private float autoDriftSteerThreshold = 0.68f;
-        [SerializeField, Range(0.05f, 0.5f)] private float autoDriftReleaseSteerThreshold = 0.22f;
-        [SerializeField, Range(0.02f, 0.5f)] private float autoDriftTriggerDelay = 0.16f;
-        [SerializeField, Range(0.02f, 0.5f)] private float autoDriftReleaseDelay = 0.14f;
+        [SerializeField, Min(10f)] private float autoDriftTriggerSpeedKmh = 60f;
+        [SerializeField, Min(5f)] private float autoDriftMaintainSpeedKmh = 42f;
+        [SerializeField, Range(0.4f, 0.95f)] private float autoDriftSteerThreshold = 0.70f;
+        [SerializeField, Range(0.05f, 0.5f)] private float autoDriftReleaseSteerThreshold = 0.32f;
+        [SerializeField, Range(0.02f, 0.5f)] private float autoDriftTriggerDelay = 0.20f;
+        [SerializeField, Range(0.02f, 0.5f)] private float autoDriftReleaseDelay = 0.08f;
+        [Tooltip("Thời gian nghỉ tối thiểu sau khi nhả auto-drift để tránh giật drift trái-phải liên tục.")]
+        [SerializeField, Range(0.1f, 2f)] private float autoDriftReentryCooldown = 0.65f;
+        [Tooltip("Khi xe đã về vùng giữa đường (mét) và mũi xe thẳng theo hướng đường, tự động nhả auto-drift.")]
+        [SerializeField, Range(0.2f, 3f)] private float autoDriftCenterReleaseHalfWidth = 1.35f;
+        [SerializeField, Range(5f, 45f)] private float autoDriftCenterReleaseHeadingDeg = 22f;
+        [Header("Auto-Drift Gentleness")]
+        [SerializeField, Range(1f, 1.25f)] private float autoDriftYawBoostMultiplier = 1.05f;
+        [SerializeField, Range(0.05f, 0.5f)] private float autoDriftMinLockedSteer = 0.14f;
+        [SerializeField, Range(0.5f, 1.15f)] private float autoDriftMaxLockedSteer = 0.88f;
+        [SerializeField, Range(0.25f, 1f)] private float autoDriftSlipScale = 0.60f;
+        [SerializeField, Range(5.5f, 18f)] private float autoDriftVelocityAlignment = 10.5f;
         [SerializeField, Min(0.1f)] private float groundProbeDistance = 0.9f;
         [SerializeField, Min(0f)] private float maximumGroundedUpwardSpeed = 0.75f;
         [SerializeField] private Vector3 centerOfMassOffset = new Vector3(0f, -0.45f, 0f);
@@ -313,6 +324,8 @@ namespace PoseKart.Vehicle
         private int autoDriftDirection;
         private float autoDriftHoldTimer;
         private float autoDriftReleaseTimer;
+        private float autoDriftCooldownUntil = float.NegativeInfinity;
+        private bool currentDriftIsManual;
         private float storedNitro;
         private bool remoteNitroPresentationActive;
         private float remoteNitroFill01;
@@ -1022,6 +1035,8 @@ namespace PoseKart.Vehicle
             IsDrifting = false;
             driftBlend = 0f;
             lockedDriftDirection = 0;
+            currentDriftIsManual = false;
+            autoDriftCooldownUntil = float.NegativeInfinity;
             ResetAutoDriftState();
             driftCharge = 0f;
             impactRecoveryUntil = float.NegativeInfinity;
@@ -1276,6 +1291,7 @@ namespace PoseKart.Vehicle
             if (!nextDrift)
                 lockedDriftDirection = 0;
 
+            currentDriftIsManual = nextDrift && manualDriftHeld;
             IsDrifting = nextDrift;
             float blendRate = IsDrifting ? driftEntrySmoothing : driftExitSmoothing;
             driftBlend = Mathf.MoveTowards(driftBlend, IsDrifting ? 1f : 0f, blendRate * Time.fixedDeltaTime);
@@ -1297,13 +1313,28 @@ namespace PoseKart.Vehicle
                 return;
             }
 
+            PoseKartHandInputProvider handProvider = inputProviderSource as PoseKartHandInputProvider;
             float speedKmh = ForwardSpeed * 3.6f;
             float steer = smoothedSteering;
+            float rawSteer = handProvider != null ? handProvider.RawSteering : steer;
             float absSteer = Mathf.Abs(steer);
 
             if (!autoDriftActive)
             {
-                if (speedKmh >= autoDriftTriggerSpeedKmh && absSteer >= autoDriftSteerThreshold)
+                // Cooldown after releasing auto-drift so Smart Steering cannot ping-pong left/right.
+                if (Time.time < autoDriftCooldownUntil)
+                {
+                    autoDriftHoldTimer = 0f;
+                    return;
+                }
+
+                // Require the player's own steering intent to match direction so automatic
+                // Smart Steering edge recovery never triggers an unwanted auto-drift.
+                bool intentMatches = handProvider == null
+                    || (Mathf.Abs(rawSteer) >= 0.45f && rawSteer * steer > 0f);
+                float effectiveTriggerSpeed = Mathf.Max(autoDriftTriggerSpeedKmh, 60f);
+
+                if (intentMatches && speedKmh >= effectiveTriggerSpeed && absSteer >= autoDriftSteerThreshold)
                 {
                     autoDriftHoldTimer += Time.fixedDeltaTime;
                     if (autoDriftHoldTimer >= autoDriftTriggerDelay)
@@ -1321,24 +1352,45 @@ namespace PoseKart.Vehicle
             }
 
             float alignedSteer = steer * autoDriftDirection;
-            if (speedKmh < autoDriftMaintainSpeedKmh || alignedSteer <= -0.45f)
+            float alignedRawSteer = rawSteer * autoDriftDirection;
+
+            // Release immediately if slowing down or counter-steering opposite to the drift arc.
+            if (speedKmh < autoDriftMaintainSpeedKmh ||
+                alignedSteer <= -0.30f ||
+                (handProvider != null && alignedRawSteer <= -0.25f))
             {
-                ResetAutoDriftState();
+                ExitAutoDriftWithCooldown();
                 return;
             }
 
-            if (alignedSteer < autoDriftReleaseSteerThreshold)
+            // Release smoothly once the kart returns into the track center and aligns forward.
+            if (handProvider != null &&
+                handProvider.IsNearTrackCenterForDriftRelease(autoDriftCenterReleaseHalfWidth, autoDriftCenterReleaseHeadingDeg) &&
+                alignedRawSteer < 0.72f)
+            {
+                ExitAutoDriftWithCooldown();
+                return;
+            }
+
+            float effectiveReleaseThreshold = Mathf.Max(autoDriftReleaseSteerThreshold, 0.32f);
+            if (alignedSteer < effectiveReleaseThreshold || (handProvider != null && alignedRawSteer < 0.25f))
             {
                 autoDriftReleaseTimer += Time.fixedDeltaTime;
-                if (autoDriftReleaseTimer >= autoDriftReleaseDelay)
+                if (autoDriftReleaseTimer >= Mathf.Min(autoDriftReleaseDelay, 0.08f))
                 {
-                    ResetAutoDriftState();
+                    ExitAutoDriftWithCooldown();
                 }
             }
             else
             {
                 autoDriftReleaseTimer = 0f;
             }
+        }
+
+        private void ExitAutoDriftWithCooldown()
+        {
+            ResetAutoDriftState();
+            autoDriftCooldownUntil = Time.time + autoDriftReentryCooldown;
         }
 
         private void ResetAutoDriftState()
@@ -1565,13 +1617,18 @@ namespace PoseKart.Vehicle
                 steeringRate * Mathf.Clamp01(highSpeedSteeringMultiplier),
                 normalizedSpeed);
             // Smoothly blend extra yaw authority and locked-arc counter-steering during drift.
-            steeringAtSpeed *= Mathf.Lerp(1f, 1.25f, driftBlend);
+            // Auto-drift uses gentler limits so it does not over-rotate across the road.
+            bool isAutoDriftOnly = autoDriftActive || (!currentDriftIsManual && driftBlend > 0.001f);
+            float driftYawBoost = isAutoDriftOnly ? autoDriftYawBoostMultiplier : 1.25f;
+            steeringAtSpeed *= Mathf.Lerp(1f, driftYawBoost, driftBlend);
 
             float activeSteering = smoothedSteering;
             if (IsDrifting && lockedDriftDirection != 0 && driftBlend > 0.001f)
             {
                 float intoDrift01 = (smoothedSteering * lockedDriftDirection + 1f) * 0.5f;
-                float driftSteer = lockedDriftDirection * Mathf.Lerp(0.28f, 1.15f, intoDrift01);
+                float minLock = isAutoDriftOnly ? autoDriftMinLockedSteer : 0.28f;
+                float maxLock = isAutoDriftOnly ? autoDriftMaxLockedSteer : 1.15f;
+                float driftSteer = lockedDriftDirection * Mathf.Lerp(minLock, maxLock, intoDrift01);
                 activeSteering = Mathf.Lerp(smoothedSteering, driftSteer, driftBlend);
             }
 
@@ -1661,21 +1718,24 @@ namespace PoseKart.Vehicle
                 Vector3 planar = Vector3.ProjectOnPlane(targetBody.linearVelocity, groundNormal);
                 float speed01 = Mathf.Clamp01(planar.magnitude / Mathf.Max(1f, maxForwardSpeed));
                 float steer01 = Mathf.Clamp01(Mathf.Abs(smoothedSteering));
+                bool isAutoDriftOnly = autoDriftActive || (!currentDriftIsManual && driftBlend > 0.001f);
                 float baseAlignment = Mathf.Lerp(normalVelocityAlignment, highSpeedCornerAlignment, speed01 * steer01);
-                float alignmentRate = Mathf.Lerp(baseAlignment, driftVelocityAlignment, driftBlend);
+                float targetDriftAlignment = isAutoDriftOnly ? autoDriftVelocityAlignment : driftVelocityAlignment;
+                float alignmentRate = Mathf.Lerp(baseAlignment, targetDriftAlignment, driftBlend);
 
                 float slipAngle = 0f;
                 if (driftBlend > 0.001f)
                 {
+                    float maxSlip = isAutoDriftOnly ? driftSlipAngleDegrees * autoDriftSlipScale : driftSlipAngleDegrees;
                     if (lockedDriftDirection != 0)
                     {
                         float intoDrift01 = (smoothedSteering * lockedDriftDirection + 1f) * 0.5f;
-                        float targetSlip = lockedDriftDirection * Mathf.Lerp(driftSlipAngleDegrees * 0.5f, driftSlipAngleDegrees, intoDrift01);
+                        float targetSlip = lockedDriftDirection * Mathf.Lerp(maxSlip * 0.45f, maxSlip, intoDrift01);
                         slipAngle = -targetSlip * driftBlend;
                     }
                     else
                     {
-                        slipAngle = -smoothedSteering * driftSlipAngleDegrees * driftBlend;
+                        slipAngle = -smoothedSteering * maxSlip * driftBlend;
                     }
                 }
 

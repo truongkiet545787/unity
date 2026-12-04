@@ -12,6 +12,8 @@ public class VehiclePreviewRotator : MonoBehaviour
 {
     [Header("Rotation")]
     [SerializeField] private bool rotate = true;
+    [Tooltip("Dùng Self nếu đặt trên bệ xoay bị nghiêng (như ReplacableSpinner) để xoay quanh đúng trục bệ.")]
+    [SerializeField] private Space rotationSpace = Space.Self;
 
     [Header("Gamepad Rotation")]
     [SerializeField] private bool gamepadRotate = true;
@@ -143,7 +145,7 @@ public class VehiclePreviewRotator : MonoBehaviour
             transform.Rotate(
                 Vector3.up,
                 currentSpinSpeed * dt,
-                Space.World);
+                rotationSpace);
         }
     }
     private void HandleGamepadRotation(float dt)
@@ -170,7 +172,7 @@ public class VehiclePreviewRotator : MonoBehaviour
         transform.Rotate(
             Vector3.up,
             stickX * gamepadRotationSpeed * direction * dt,
-            Space.World
+            rotationSpace
         );
     }
     private bool IsMouseOverVehicle(Vector2 mousePosition)

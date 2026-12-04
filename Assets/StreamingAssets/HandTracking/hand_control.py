@@ -8,10 +8,24 @@ import struct
 import argparse
 import numpy as np
 
-# Thêm thư mục hiện tại vào sys.path để import dễ dàng
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-if CURRENT_DIR not in sys.path:
-    sys.path.insert(0, CURRENT_DIR)
+# Ensure Windows cp1252 consoles / redirected pipes never crash on Unicode prints.
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+# Thêm thư mục thực thi (hoặc thư mục chứa script) vào sys.path và ưu tiên tài nguyên nằm cạnh exe
+CURRENT_DIR = (
+    os.path.dirname(os.path.abspath(sys.executable))
+    if getattr(sys, "frozen", False)
+    else os.path.dirname(os.path.abspath(__file__))
+)
+BUNDLE_DIR = getattr(sys, "_MEIPASS", CURRENT_DIR)
+for _p in (CURRENT_DIR, BUNDLE_DIR):
+    if _p and _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from calibration import CalibrationManager
 from virtual_steering import VirtualSteeringWheel
@@ -22,6 +36,8 @@ from udp_sender import UdpSender
 # CẤU HÌNH MEDIAPIPE (Tương thích Tasks API mới & Legacy API)
 # ============================================================
 MODEL_PATH = os.path.join(CURRENT_DIR, "hand_landmarker.task")
+if not os.path.exists(MODEL_PATH):
+    MODEL_PATH = os.path.join(BUNDLE_DIR, "hand_landmarker.task")
 
 class MediaPipeHandTracker:
     def __init__(self, model_path=MODEL_PATH):

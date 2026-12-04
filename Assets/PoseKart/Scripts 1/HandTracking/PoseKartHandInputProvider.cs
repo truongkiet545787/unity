@@ -82,8 +82,24 @@ namespace PoseKart.Input
         private int trackedWaypointIndex = -1;
         private float cachedAssistedSteering = 0f;
         private float currentEdgeFactor = 0f;
+        private float currentHeadingErrorDeg = 0f;
+        private bool hasTrackAlignment = false;
 
         // ICarInputProvider Contract
+        public float RawSteering =>
+            receiver != null && receiver.IsTracking ? Mathf.Clamp(receiver.Steering, -1f, 1f) : 0f;
+
+        public float TrackLateralOffset => debugLateralOffset;
+        public float TrackHeadingErrorDeg => currentHeadingErrorDeg;
+        public bool HasTrackAlignment => hasTrackAlignment && enableSmartSteering;
+
+        public bool IsNearTrackCenterForDriftRelease(float maxCenterOffset = 1.35f, float maxHeadingErrorDeg = 22f)
+        {
+            return HasTrackAlignment &&
+                   Mathf.Abs(debugLateralOffset) <= maxCenterOffset &&
+                   Mathf.Abs(currentHeadingErrorDeg) <= maxHeadingErrorDeg;
+        }
+
         public float Steering
         {
             get
@@ -147,6 +163,8 @@ namespace PoseKart.Input
             trackedWaypointIndex = -1;
             cachedAssistedSteering = 0f;
             currentEdgeFactor = 0f;
+            currentHeadingErrorDeg = 0f;
+            hasTrackAlignment = false;
 
             // Đảm bảo đồng bộ ID mới nhất khi bật component để không kích hoạt cử chỉ cũ
             if (receiver != null)
@@ -241,6 +259,8 @@ namespace PoseKart.Input
                 cachedAssistedSteering = 0f;
                 currentEdgeFactor = 0f;
                 debugAssistWeight = 0f;
+                currentHeadingErrorDeg = 0f;
+                hasTrackAlignment = false;
                 return;
             }
 
@@ -252,6 +272,8 @@ namespace PoseKart.Input
                 cachedAssistedSteering = rawSteer;
                 currentEdgeFactor = 0f;
                 debugAssistWeight = 0f;
+                currentHeadingErrorDeg = 0f;
+                hasTrackAlignment = false;
                 return;
             }
 
@@ -263,6 +285,8 @@ namespace PoseKart.Input
                 cachedAssistedSteering = rawSteer;
                 currentEdgeFactor = 0f;
                 debugAssistWeight = 0f;
+                currentHeadingErrorDeg = 0f;
+                hasTrackAlignment = false;
                 return;
             }
 
@@ -332,6 +356,9 @@ namespace PoseKart.Input
                 carForward = segDir;
             else
                 carForward.Normalize();
+
+            currentHeadingErrorDeg = Vector3.SignedAngle(carForward, segDir, Vector3.up);
+            hasTrackAlignment = true;
 
             Vector3 toTarget = assistedTarget - pos;
             toTarget.y = 0f;

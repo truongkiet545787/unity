@@ -4,6 +4,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using System.Collections;
+using PoseKart.Vehicle;
 
 namespace PoseKart.UI
 {
@@ -33,12 +34,25 @@ namespace PoseKart.UI
         [Header("Vehicle Change Animation")]
         [Tooltip("How far the preview platform and vehicle lower before swapping models.")]
         [SerializeField, Min(0f)] private float vehicleChangeDropDistance = 3.4f;
-        [Tooltip("Total time for one vehicle to leave and the next vehicle to arrive.")]
-        [SerializeField, Min(0.1f)] private float vehicleChangeDuration = 0.8f;
-        [SerializeField, Min(0f)] private float vehicleChangeHoldDuration = 0.05f;
-        [Tooltip("Small vertical launch above the platform before the new vehicle drops onto it.")]
-        [SerializeField, Min(0f)] private float vehicleArrivalHopHeight = 0.65f;
-        [SerializeField, Min(0.05f)] private float vehicleArrivalFallDuration = 0.35f;
+        [Tooltip("Total time for the old vehicle to drop and the hydraulic lift to shoot the new one up.")]
+        [SerializeField, Min(0.1f)] private float vehicleChangeDuration = 0.68f;
+        [SerializeField, Min(0f)] private float vehicleChangeHoldDuration = 0.04f;
+        [Tooltip("Vertical launch height above the platform before free-fall.")]
+        [SerializeField, Min(0f)] private float vehicleArrivalHopHeight = 0.90f;
+        [Tooltip("Shorter duration gives stronger gravitational acceleration so the kart feels heavy.")]
+        [SerializeField, Min(0.05f)] private float vehicleArrivalFallDuration = 0.25f;
+
+        [Header("Heavy Touchdown Feel")]
+        [SerializeField, Min(0.05f)] private float landingSettleDuration = 0.32f;
+        [Tooltip("How far the hydraulic platform compresses downward under the falling kart's weight.")]
+        [SerializeField, Range(0f, 0.35f)] private float landingPlatformSink = 0.11f;
+        [SerializeField, Range(0f, 0.25f)] private float landingSquashY = 0.10f;
+        [SerializeField, Range(0f, 15f)] private float launchNoseUpDegrees = 6f;
+        [SerializeField, Range(0f, 12f)] private float landingNoseDipDegrees = 4.5f;
+        [SerializeField, Range(0f, 0.15f)] private float landingCameraImpulse = 0.045f;
+        [SerializeField] private bool emitLandingDust = true;
+        [SerializeField] private AudioSource landingAudioSource;
+        [SerializeField] private AudioClip landingImpactClip;
 
         private int selectedVehicle;
         private int selectedColor;
@@ -48,6 +62,8 @@ namespace PoseKart.UI
         private bool raceLoading;
         private Coroutine vehicleChangeRoutine;
         private Vector3 previewBaseLocalPosition;
+        private Quaternion previewBaseLocalRotation = Quaternion.identity;
+        private Vector3 previewBaseLocalScale = Vector3.one;
         private bool previewBasePositionCached;
         private Transform replacableSpinner;
         private Vector3 spinnerBaseWorldPosition;
@@ -267,6 +283,8 @@ namespace PoseKart.UI
             }
 
             previewBaseLocalPosition = preview.transform.localPosition;
+            previewBaseLocalRotation = preview.transform.localRotation;
+            previewBaseLocalScale = preview.transform.localScale;
             previewBasePositionCached = true;
             ResolveSpinner();
         }
@@ -291,93 +309,204 @@ namespace PoseKart.UI
         {
             CachePreviewPosition();
 
-            VehiclePreviewRotator rotator =
-                preview != null ? preview.GetComponent<VehiclePreviewRotator>() : null;
+            VehiclePreviewRotator rotator = null;
+            if (replacableSpinner != null)
+                rotator = replacableSpinner.GetComponent<VehiclePreviewRotator>();
+            if (rotator == null && preview != null)
+                rotator = preview.GetComponentInParent<VehiclePreviewRotator>();
             rotator?.SetRotation(false);
 
-            float halfDuration = Mathf.Max(0.05f, vehicleChangeDuration * 0.5f);
-            Vector3 loweredPosition = previewBaseLocalPosition +
-                Vector3.down * vehicleChangeDropDistance;
+            bool isChildOfSpinner = preview != null && replacableSpinner != null &&
+                preview.transform.IsChildOf(replacableSpinner);
 
-            yield return MovePreviewAndSpinner(
-                previewBaseLocalPosition,
-                loweredPosition,
-                0f,
-                vehicleChangeDropDistance,
-                halfDuration,
-                false);
+            float dropDuration = Mathf.Max(0.06f, vehicleChangeDuration * 0.45f);
+            float riseDuration = Mathf.Max(0.08f, vehicleChangeDuration * 0.55f);
 
-            // Swap while the platform is below the camera's main view.
+            // 1. Drop platform + old vehicle down out of sight (heavy EaseIn).
+            yield return AnimatePhase(
+                dropDuration,
+                t =>
+                {
+                    float easeIn = t * t;
+                    SetPlatformAndHop(
+                        vehicleChangeDropDistance * easeIn,
+                        0f,
+                        0f,
+                        Vector3.one,
+                        isChildOfSpinner);
+                });
+
+            // 2. Swap vehicle while hidden below.
             preview.Apply(selectedVehicle, selectedColor);
 
             if (vehicleChangeHoldDuration > 0f)
                 yield return new WaitForSecondsRealtime(vehicleChangeHoldDuration);
 
-            Vector3 launchPosition = previewBaseLocalPosition +
-                Vector3.up * vehicleArrivalHopHeight;
+            // 3. Hydraulic lift rockets up (fast EaseOut) and launches new vehicle above it with slight nose-up & stretch.
+            yield return AnimatePhase(
+                riseDuration,
+                t =>
+                {
+                    float spinnerEase = 1f - Mathf.Pow(1f - t, 3f);
+                    float carEase = 1f - Mathf.Pow(1f - t, 2.2f);
+                    float spinnerDrop = vehicleChangeDropDistance * (1f - spinnerEase);
 
-            // The platform rises with the new vehicle, but the vehicle continues
-            // slightly above it to create a small arcade-style launch.
-            yield return MovePreviewAndSpinner(
-                loweredPosition,
-                launchPosition,
-                vehicleChangeDropDistance,
-                0f,
-                halfDuration,
-                false);
+                    // Compute car world height above its resting height so child scale (e.g. 200x parent) stays accurate.
+                    float baseWorldY = -spinnerDrop;
+                    float targetPeakWorldY = vehicleArrivalHopHeight;
+                    float currentWorldY = Mathf.LerpUnclamped(-vehicleChangeDropDistance, targetPeakWorldY, carEase);
+                    float hopAbovePlatform = currentWorldY - baseWorldY;
 
-            // Let the new vehicle fall onto the platform instead of snapping.
-            yield return MovePreviewAndSpinner(
-                launchPosition,
-                previewBaseLocalPosition,
-                0f,
-                0f,
-                vehicleArrivalFallDuration,
-                true);
+                    float stretch = Mathf.Sin(t * Mathf.PI) * 0.045f;
+                    float pitch = -launchNoseUpDegrees * Mathf.Sin(t * Mathf.PI * 0.85f);
+                    Vector3 scale = new Vector3(1f - stretch * 0.4f, 1f + stretch, 1f - stretch * 0.4f);
 
+                    SetPlatformAndHop(
+                        spinnerDrop,
+                        hopAbovePlatform,
+                        pitch,
+                        scale,
+                        isChildOfSpinner);
+                });
+
+            // 4. Heavy gravitational free-fall onto the platform (cap floaty legacy duration so fall feels heavy).
+            float startFallPitch = -launchNoseUpDegrees * 0.45f;
+            float impactPitch = landingNoseDipDegrees * 0.6f;
+            float fallDuration = Mathf.Clamp(vehicleArrivalFallDuration, 0.05f, 0.26f);
+            yield return AnimatePhase(
+                fallDuration,
+                t =>
+                {
+                    float gravityCurve = Mathf.Pow(t, 2.25f);
+                    float hopAbovePlatform = Mathf.LerpUnclamped(vehicleArrivalHopHeight, 0f, gravityCurve);
+                    float pitch = Mathf.Lerp(startFallPitch, impactPitch, gravityCurve);
+                    float airStretch = t * 0.03f;
+                    Vector3 scale = new Vector3(1f - airStretch * 0.35f, 1f + airStretch, 1f - airStretch * 0.35f);
+
+                    SetPlatformAndHop(
+                        0f,
+                        hopAbovePlatform,
+                        pitch,
+                        scale,
+                        isChildOfSpinner);
+                });
+
+            // 5. Heavy touchdown: hydraulic platform sinks under weight, body squashes + pitches, dust & camera thud.
+            TriggerTouchdownEffects();
+
+            UnityEngine.Camera cam = UnityEngine.Camera.main;
+            Vector3 baseCamPos = cam != null ? cam.transform.position : Vector3.zero;
+
+            yield return AnimatePhase(
+                Mathf.Max(0.05f, landingSettleDuration),
+                t =>
+                {
+                    // Single heavily damped compression pulse: peaks fast at ~0.12s, zero rubbery bounce.
+                    float envelope = Mathf.Sin(t * Mathf.PI) * Mathf.Exp(-3.5f * t);
+                    float platformSink = landingPlatformSink * envelope * 2.1f;
+
+                    float squash = Mathf.Sin(t * Mathf.PI) * Mathf.Exp(-4.2f * t) * landingSquashY * 2.1f;
+                    float widthExpand = 1f + squash * 0.55f;
+                    Vector3 scale = new Vector3(widthExpand, Mathf.Max(0.75f, 1f - squash), widthExpand);
+
+                    float dipEnvelope = Mathf.Sin(t * Mathf.PI) * Mathf.Exp(-3.8f * t) * 1.9f;
+                    float pitch = landingNoseDipDegrees * dipEnvelope;
+
+                    SetPlatformAndHop(
+                        platformSink,
+                        0f,
+                        pitch,
+                        scale,
+                        isChildOfSpinner);
+
+                    if (cam != null && landingCameraImpulse > 0f)
+                    {
+                        float camEnvelope = Mathf.Sin(t * Mathf.PI * 2.5f) * Mathf.Exp(-9f * t);
+                        cam.transform.position = baseCamPos + Vector3.down * (landingCameraImpulse * camEnvelope);
+                    }
+                });
+
+            if (cam != null)
+                cam.transform.position = baseCamPos;
+
+            RestoreRestPose();
             rotator?.SetRotation(true);
             vehicleChangeRoutine = null;
         }
 
-        private IEnumerator MovePreviewAndSpinner(
-            Vector3 from,
-            Vector3 to,
-            float fromSpinnerDrop,
-            float toSpinnerDrop,
-            float duration,
-            bool accelerateDown)
+        private IEnumerator AnimatePhase(float duration, System.Action<float> onTick)
         {
-            if (preview == null)
-                yield break;
-
-            Vector3 spinnerFrom = spinnerBaseWorldPosition +
-                Vector3.down * fromSpinnerDrop;
-            Vector3 spinnerTo = spinnerBaseWorldPosition +
-                Vector3.down * toSpinnerDrop;
-
             float elapsed = 0f;
             while (elapsed < duration)
             {
                 elapsed += Time.unscaledDeltaTime;
-                float normalized = Mathf.Clamp01(elapsed / duration);
-                float eased = accelerateDown
-                    ? normalized * normalized
-                    : normalized * normalized * (3f - 2f * normalized);
-                preview.transform.localPosition = Vector3.LerpUnclamped(from, to, eased);
-
-                if (replacableSpinner != null && spinnerBasePositionCached)
-                {
-                    replacableSpinner.position = Vector3.LerpUnclamped(
-                        spinnerFrom, spinnerTo, eased);
-                }
-
+                onTick?.Invoke(Mathf.Clamp01(elapsed / duration));
                 yield return null;
             }
+            onTick?.Invoke(1f);
+        }
 
-            preview.transform.localPosition = to;
-
+        private void SetPlatformAndHop(
+            float spinnerDropMeters,
+            float worldHopAbovePlatformMeters,
+            float pitchDegrees,
+            Vector3 scaleMultiplier,
+            bool isChildOfSpinner)
+        {
             if (replacableSpinner != null && spinnerBasePositionCached)
-                replacableSpinner.position = spinnerTo;
+            {
+                replacableSpinner.position = spinnerBaseWorldPosition + Vector3.down * spinnerDropMeters;
+            }
+
+            if (preview != null)
+            {
+                if (isChildOfSpinner && preview.transform.parent != null)
+                {
+                    Vector3 localHop = preview.transform.parent.InverseTransformVector(Vector3.up * worldHopAbovePlatformMeters);
+                    preview.transform.localPosition = previewBaseLocalPosition + localHop;
+                }
+                else
+                {
+                    Vector3 localHop = preview.transform.parent != null
+                        ? preview.transform.parent.InverseTransformVector(Vector3.up * (worldHopAbovePlatformMeters - spinnerDropMeters))
+                        : Vector3.up * (worldHopAbovePlatformMeters - spinnerDropMeters);
+                    preview.transform.localPosition = previewBaseLocalPosition + localHop;
+                }
+
+                preview.transform.localRotation = previewBaseLocalRotation * Quaternion.AngleAxis(pitchDegrees, Vector3.right);
+                preview.transform.localScale = Vector3.Scale(previewBaseLocalScale, scaleMultiplier);
+            }
+        }
+
+        private void RestoreRestPose()
+        {
+            if (replacableSpinner != null && spinnerBasePositionCached)
+            {
+                replacableSpinner.position = spinnerBaseWorldPosition;
+            }
+
+            if (preview != null)
+            {
+                preview.transform.localPosition = previewBaseLocalPosition;
+                preview.transform.localRotation = previewBaseLocalRotation;
+                preview.transform.localScale = previewBaseLocalScale;
+            }
+        }
+
+        private void TriggerTouchdownEffects()
+        {
+            if (emitLandingDust && preview != null)
+            {
+                Vector3 contactPoint = replacableSpinner != null
+                    ? replacableSpinner.position + Vector3.up * 0.08f
+                    : preview.transform.position;
+                KartParticleEffect.Burst(contactPoint, new Color(0.84f, 0.80f, 0.72f, 0.50f), 14);
+            }
+
+            if (landingAudioSource != null && landingImpactClip != null)
+            {
+                landingAudioSource.PlayOneShot(landingImpactClip);
+            }
         }
 
         private void StartRace()

@@ -1,7 +1,13 @@
 import os
+import sys
 import json
 
-DEFAULT_CALIBRATION_FILE = os.path.join(os.path.dirname(__file__), "calibration.json")
+BASE_DIR = (
+    os.path.dirname(os.path.abspath(sys.executable))
+    if getattr(sys, "frozen", False)
+    else os.path.dirname(os.path.abspath(__file__))
+)
+DEFAULT_CALIBRATION_FILE = os.path.join(BASE_DIR, "calibration.json")
 
 DEFAULT_SETTINGS = {
     "neutral_angle_deg": 0.0,

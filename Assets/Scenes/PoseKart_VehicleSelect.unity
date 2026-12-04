@@ -3971,8 +3971,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 647786848}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: -0.1032353, z: 0, w: 0.99465704}
-  m_LocalPosition: {x: -1160.1659, y: -0.05, z: -357.5157}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -1159.8832, y: -0.05, z: -357.22412}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -3980,7 +3980,7 @@ Transform:
   - {fileID: 670970787121839735}
   - {fileID: 1441443644459341474}
   m_Father: {fileID: 1606871186}
-  m_LocalEulerAnglesHint: {x: 0, y: -11.851, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &647786851
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3994,6 +3994,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VehiclePreviewRotator
   rotate: 1
+  rotationSpace: 1
   gamepadRotate: 1
   gamepadRotationSpeed: 120
   gamepadDeadzone: 0.256
@@ -12158,6 +12159,15 @@ MonoBehaviour:
   vehicleChangeHoldDuration: 0.1
   vehicleArrivalHopHeight: 0.8
   vehicleArrivalFallDuration: 0.5
+  landingSettleDuration: 0.32
+  landingPlatformSink: 0.11
+  landingSquashY: 0.1
+  launchNoseUpDegrees: 6
+  landingNoseDipDegrees: 4.5
+  landingCameraImpulse: 0.045
+  emitLandingDust: 1
+  landingAudioSource: {fileID: 0}
+  landingImpactClip: {fileID: 0}
 --- !u!114 &1972817134
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -22604,13 +22614,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 3824152855275639654}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.08715594, y: 0, z: -0, w: 0.9961947}
-  m_LocalPosition: {x: -2.0007734, y: -2.967314, z: 5.610299}
-  m_LocalScale: {x: 100, y: 99.99999, z: 99.99999}
+  m_LocalRotation: {x: 0.08699274, y: -0.06105748, z: 0.00534192, w: 0.99432176}
+  m_LocalPosition: {x: -2.0028393, y: -2.967314, z: 5.6097765}
+  m_LocalScale: {x: 100.00002, y: 100.000015, z: 100}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 543450651623478768}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 10, y: 621.173, z: 0}
 --- !u!114 &8322314514924582442
 MonoBehaviour:
   m_ObjectHideFlags: 0

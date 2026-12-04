@@ -253,9 +253,9 @@ namespace PoseKart.Input
             string gestureLabel = "Không có";
             if (tracking)
             {
-                if (brake > 0.5f) gestureLabel = "PHANH (2 tay mở)";
-                else if (nitroFlashTimer > 0f) gestureLabel = "NITRO (Tay phải mở)";
-                else if (itemFlashTimer > 0f) gestureLabel = "DÙNG ITEM (Nắm tay phải)";
+                if (brake > 0.5f) gestureLabel = "PHANH";
+                else if (nitroFlashTimer > 0f) gestureLabel = "NITRO (Xòe 1 tay)";
+                else if (itemFlashTimer > 0f) gestureLabel = "DÙNG ITEM (1 ngón trỏ)";
                 else gestureLabel = "LÁI XE (Auto Throttle)";
             }
 

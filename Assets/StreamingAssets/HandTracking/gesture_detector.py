@@ -7,7 +7,7 @@ class HandPoseState:
     FIST = "FIST"
     GRIP = "GRIP"
     V_SIGN = "V_SIGN"
-    PINCH = "PINCH"
+    INDEX_POINT = "INDEX_POINT"
 
 class GestureDetector:
     def __init__(self, calibration_manager):
@@ -39,19 +39,14 @@ class GestureDetector:
 
     def analyze_hand_shape(self, landmarks, palm_center):
         """
-        Phân tích trạng thái bàn tay: 
-        - Mở (OPEN_PALM)
-        - Nắm đấm (FIST)
-        - Chữ V (V_SIGN - Trỏ + Giữa duỗi thẳng, Áp út + Út gập lại để Drift)
+        Phân tích trạng thái bàn tay:
+        - Mở hoàn toàn (OPEN_PALM): Cả 2 tay mở để Phanh (2 tay) hoặc lái thoải mái (1 tay)
+        - Nắm chặt (FIST): Phanh ở chế độ 1 tay; nắm vô lăng tự nhiên ở 2 tay
+        - Giơ 1 ngón trỏ (INDEX_POINT - Trỏ duỗi thẳng, 3 ngón còn lại gập): Kích hoạt Nitro
+        - Chữ V (V_SIGN - Trỏ + Giữa duỗi thẳng, Áp út + Út gập): Dùng Item
         - Cầm lái tự nhiên (GRIP)
         """
         wrist = landmarks[0]
-
-        # Pinch is checked alongside the generic finger count. Requiring at
-        # least one supporting finger to be extended prevents a closed fist
-        # from being misread as a nitro pinch.
-        palm_scale = max(0.04, self._distance(wrist, landmarks[9]))
-        pinch_candidate = self._distance(landmarks[4], landmarks[8]) <= palm_scale * 0.55
 
         # Kiểm tra 4 ngón: Trỏ (8), Giữa (12), Áp út (16), Út (20)
         finger_tips = [8, 12, 16, 20]
@@ -83,18 +78,18 @@ class GestureDetector:
             elif dist_tip_wrist < dist_pip_wrist * 1.02 or dist_tip_mcp < 0.06:
                 curled_count += 1
 
-        if pinch_candidate and extended_count >= 1:
-            return HandPoseState.PINCH
-
-        # Kiểm tra cử chỉ chữ V (V-Sign / Peace Sign):
-        # Ngón trỏ (index 0 trong list) và Giữa (index 1) duỗi thẳng
-        # Ngón áp út (index 2) và Út (index 3) gập lại
-        index_ext = dist_tip_wrist_list[0] > dist_pip_wrist_list[0] * 1.15
+        index_ext_strong = dist_tip_wrist_list[0] > dist_pip_wrist_list[0] * 1.18
         middle_ext = dist_tip_wrist_list[1] > dist_pip_wrist_list[1] * 1.15
+        middle_curl = dist_tip_wrist_list[1] < dist_pip_wrist_list[1] * 1.05
         ring_curl = dist_tip_wrist_list[2] < dist_pip_wrist_list[2] * 1.05
         pinky_curl = dist_tip_wrist_list[3] < dist_pip_wrist_list[3] * 1.05
 
-        if index_ext and middle_ext and ring_curl and pinky_curl:
+        # 1 ngón (Chỉ Trỏ): Trỏ duỗi rõ, Giữa/Áp út/Út gập -> tách biệt hoàn toàn với GRIP/FIST
+        if index_ext_strong and middle_curl and ring_curl and pinky_curl:
+            return HandPoseState.INDEX_POINT
+
+        # 2 ngón chữ V (V-Sign / Peace Sign): Trỏ + Giữa duỗi thẳng, Áp út + Út gập
+        if index_ext_strong and middle_ext and ring_curl and pinky_curl:
             return HandPoseState.V_SIGN
 
         if extended_count >= 4:
@@ -106,12 +101,17 @@ class GestureDetector:
 
     def process(self, hands_landmarks, current_steering, comfort_mode=False):
         """
-        Nhận diện cử chỉ kết hợp hai bàn tay theo thứ tự ưu tiên nghiêm ngặt:
-        1. PHANH (Brake): CẢ HAI TAY XÒE MỞ -> Ưu tiên cao nhất.
-        2. DRIFT (Chữ V): TAY TRÁI (hoặc TAY PHẢI) TẠO CHỮ V (2 ngón trỏ + giữa giơ lên).
-        3. SỬ DỤNG VẬT PHẨM (Use Item): TAY PHẢI NẮM ĐẤM.
-        4. NITRO: TAY PHẢI XÒE MỞ (tay trái cầm vô lăng).
-        5. LÁI XE BÌNH THƯỜNG: Ga tự động (Auto Throttle = 1.0, Brake = 0.0).
+        Nhận diện cử chỉ tối ưu cho lái vô lăng:
+        - Chế độ 2 tay:
+          + Lái xe: Nắm hờ / Nắm chặt tự nhiên (GRIP/FIST) đều KHÔNG kích hoạt nhầm.
+          + PHANH (Brake): Cả 2 tay cùng xòe mở (OPEN_PALM + OPEN_PALM).
+          + NITRO: Xòe 1 trong 2 tay (OPEN_PALM một bên, bên còn lại nắm/khum).
+          + DÙNG ITEM: Giơ 1 ngón trỏ ở 1 trong 2 tay (INDEX_POINT).
+        - Chế độ 1 tay (Comfort Mode):
+          + Lái xe: Khum/mở tay lắc trái-phải (GRIP/OPEN_PALM).
+          + PHANH (Brake): Nắm chặt tay (FIST).
+          + NITRO: Giơ 1 ngón trỏ (INDEX_POINT).
+          + DÙNG ITEM: Giơ 2 ngón chữ V (V_SIGN).
         """
         now = time.time()
         min_hold = self.calib.data.get("min_gesture_hold_sec", 0.08)
@@ -120,6 +120,7 @@ class GestureDetector:
         throttle = 1.0 if self.calib.data.get("auto_throttle", True) else 0.0
         brake = 0.0
         drift = False
+        self.is_drifting = False
 
         if len(hands_landmarks) < 2:
             if comfort_mode and len(hands_landmarks) == 1:
@@ -128,15 +129,20 @@ class GestureDetector:
                     (hands_landmarks[0][0].x, hands_landmarks[0][0].y)
                 )
 
-                # One-hand actions: fist brakes, pinch triggers Nitro.
-                self.is_drifting = False
+                # One-hand Comfort gestures:
+                # FIST = Brake, INDEX_POINT = Nitro, V_SIGN = Use Item, GRIP/OPEN_PALM = Steer.
                 if shape == HandPoseState.FIST:
                     self.is_braking = True
-                    self.current_gesture_name = "PHANH (NẮM TAY)"
+                    self.nitro_gesture_start_time = 0.0
+                    self.item_gesture_start_time = 0.0
+                    self.nitro_armed = True
+                    self.item_armed = True
+                    self.current_gesture_name = "PHANH (NAM TAY)"
                     return 0.0, 1.0, self.nitro_press_id, self.item_press_id, False
 
                 self.is_braking = False
-                if shape == HandPoseState.PINCH:
+
+                if shape == HandPoseState.INDEX_POINT:
                     if self.nitro_gesture_start_time == 0.0:
                         self.nitro_gesture_start_time = now
                     hold_time = now - self.nitro_gesture_start_time
@@ -144,17 +150,42 @@ class GestureDetector:
                         self.nitro_press_id += 1
                         self.nitro_armed = False
                         self.last_nitro_trigger_time = now
-                        self.current_gesture_name = f"NITRO (PINCH - #{self.nitro_press_id})"
+                        self.current_gesture_name = f"NITRO! (1 NGON TRO #{self.nitro_press_id})"
                     elif not self.nitro_armed:
-                        self.current_gesture_name = f"GIỮ PINCH (ĐÃ KÍCH HOẠT #{self.nitro_press_id})"
+                        self.current_gesture_name = f"GIU NITRO (#{self.nitro_press_id})"
                     else:
-                        self.current_gesture_name = "CHUẨN BỊ NITRO (PINCH)"
+                        self.current_gesture_name = "CHUAN BI NITRO (1 NGON TRO)"
                 else:
                     self.nitro_armed = True
                     self.nitro_gesture_start_time = 0.0
-                    self.current_gesture_name = "LÁI 1 TAY (COMFORT)"
+
+                if shape == HandPoseState.V_SIGN:
+                    if self.item_gesture_start_time == 0.0:
+                        self.item_gesture_start_time = now
+                    hold_time = now - self.item_gesture_start_time
+                    if hold_time >= min_hold and self.item_armed and (now - self.last_item_trigger_time >= cooldown):
+                        self.item_press_id += 1
+                        self.item_armed = False
+                        self.last_item_trigger_time = now
+                        self.current_gesture_name = f"DUNG ITEM! (CHU V #{self.item_press_id})"
+                    elif not self.item_armed:
+                        self.current_gesture_name = f"GIU ITEM (#{self.item_press_id})"
+                    else:
+                        self.current_gesture_name = "CHUAN BI ITEM (CHU V)"
+                else:
+                    self.item_armed = True
+                    self.item_gesture_start_time = 0.0
+
+                if shape != HandPoseState.INDEX_POINT and shape != HandPoseState.V_SIGN:
+                    self.current_gesture_name = "LAI 1 TAY (COMFORT)"
                 return throttle, 0.0, self.nitro_press_id, self.item_press_id, False
-            self.current_gesture_name = "MẤT DẤU TAY (TRACKING LOST)"
+
+            self.is_braking = False
+            self.nitro_armed = True
+            self.item_armed = True
+            self.nitro_gesture_start_time = 0.0
+            self.item_gesture_start_time = 0.0
+            self.current_gesture_name = "MAT DAU TAY (TRACKING LOST)"
             return 0.0, 0.0, self.nitro_press_id, self.item_press_id, False
 
         # Xác định tay trái và tay phải theo tọa độ x (sau khi đã lật gương)
@@ -171,44 +202,20 @@ class GestureDetector:
         # -------------------------------------------------------------
         if left_shape == HandPoseState.OPEN_PALM and right_shape == HandPoseState.OPEN_PALM:
             self.is_braking = True
-            self.is_drifting = False
             throttle = 0.0
             brake = 1.0
-            self.current_gesture_name = "PHANH XE (BRAKE - CẢ 2 TAY MỞ)"
+            self.current_gesture_name = "PHANH XE (CA 2 TAY XOE)"
             self.nitro_gesture_start_time = 0.0
             self.item_gesture_start_time = 0.0
             return throttle, brake, self.nitro_press_id, self.item_press_id, False
 
         self.is_braking = False
 
-        # Drift gesture is removed from Hand Tracking; CarController handles auto_drift.
-        self.is_drifting = False
-
         # -------------------------------------------------------------
-        # QUY TẮC ƯU TIÊN 3: SỬ DỤNG VẬT PHẨM (TAY PHẢI NẮM ĐẤM)
+        # QUY TẮC ƯU TIÊN 2: NITRO (XÒE 1 TRONG 2 TAY, TAY KIA KHÔNG XÒE)
         # -------------------------------------------------------------
-        if right_shape == HandPoseState.FIST:
-            if self.item_gesture_start_time == 0.0:
-                self.item_gesture_start_time = now
-
-            hold_time = now - self.item_gesture_start_time
-            if hold_time >= min_hold and self.item_armed and (now - self.last_item_trigger_time >= cooldown):
-                self.item_press_id += 1
-                self.item_armed = False
-                self.last_item_trigger_time = now
-                self.current_gesture_name = f"DÙNG ITEM! (FIST - Sự kiện #{self.item_press_id})"
-            elif not self.item_armed:
-                self.current_gesture_name = f"GIỮ ITEM (ĐÃ DÙNG #{self.item_press_id})"
-            else:
-                self.current_gesture_name = "CHUẨN BỊ ITEM (ĐANG NẮM ĐẤM...)"
-        else:
-            self.item_armed = True
-            self.item_gesture_start_time = 0.0
-
-        # -------------------------------------------------------------
-        # QUY TẮC ƯU TIÊN 4: NITRO (CHỈ TAY PHẢI XÒE MỞ, TAY TRÁI KHÔNG MỞ)
-        # -------------------------------------------------------------
-        if right_shape == HandPoseState.OPEN_PALM and left_shape != HandPoseState.OPEN_PALM:
+        one_hand_open = (left_shape == HandPoseState.OPEN_PALM) != (right_shape == HandPoseState.OPEN_PALM)
+        if one_hand_open:
             if self.nitro_gesture_start_time == 0.0:
                 self.nitro_gesture_start_time = now
 
@@ -217,17 +224,42 @@ class GestureDetector:
                 self.nitro_press_id += 1
                 self.nitro_armed = False
                 self.last_nitro_trigger_time = now
-                self.current_gesture_name = f"KÍCH HOẠT NITRO! (XÒE PHẢI - Sự kiện #{self.nitro_press_id})"
+                self.current_gesture_name = f"KICH HOAT NITRO! (XOE 1 TAY #{self.nitro_press_id})"
             elif not self.nitro_armed:
-                self.current_gesture_name = f"GIỮ NITRO (ĐÃ KÍCH HOẠT #{self.nitro_press_id})"
+                self.current_gesture_name = f"GIU NITRO (#{self.nitro_press_id})"
             else:
-                self.current_gesture_name = "CHUẨN BỊ NITRO (ĐANG XÒE TAY...)"
+                self.current_gesture_name = "CHUAN BI NITRO (XOE 1 TAY...)"
         else:
             self.nitro_armed = True
             self.nitro_gesture_start_time = 0.0
 
-        # Nếu đang lái xe bình thường (không có cử chỉ đặc biệt)
-        if not drift and right_shape != HandPoseState.FIST and right_shape != HandPoseState.OPEN_PALM:
-            self.current_gesture_name = "ĐANG LÁI XE (STEERING - CẦM VÔ LĂNG)"
+        # -------------------------------------------------------------
+        # QUY TẮC ƯU TIÊN 3: DÙNG VẬT PHẨM (GIƠ 1 NGÓN TRỎ Ở 1 TRONG 2 TAY)
+        # -------------------------------------------------------------
+        has_index_point = (
+            left_shape == HandPoseState.INDEX_POINT
+            or right_shape == HandPoseState.INDEX_POINT
+        )
+        if has_index_point:
+            if self.item_gesture_start_time == 0.0:
+                self.item_gesture_start_time = now
+
+            hold_time = now - self.item_gesture_start_time
+            if hold_time >= min_hold and self.item_armed and (now - self.last_item_trigger_time >= cooldown):
+                self.item_press_id += 1
+                self.item_armed = False
+                self.last_item_trigger_time = now
+                self.current_gesture_name = f"DUNG ITEM! (1 NGON TRO #{self.item_press_id})"
+            elif not self.item_armed:
+                self.current_gesture_name = f"GIU ITEM (#{self.item_press_id})"
+            else:
+                self.current_gesture_name = "CHUAN BI ITEM (1 NGON TRO...)"
+        else:
+            self.item_armed = True
+            self.item_gesture_start_time = 0.0
+
+        # Lái xe bình thường: nắm hờ/nắm chặt hoặc thả tay tự nhiên đều lái mượt
+        if not one_hand_open and not has_index_point:
+            self.current_gesture_name = "DANG LAI XE (CAM VO LANG)"
 
         return throttle, brake, self.nitro_press_id, self.item_press_id, drift
